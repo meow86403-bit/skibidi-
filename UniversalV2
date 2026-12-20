@@ -1,8 +1,22 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
+
+if _G._universal_cleanup then
+    pcall(_G._universal_cleanup)
+    _G._universal_cleanup = nil
+    task.wait(1)
+end
+
+local connections = {}
+local function track(conn)
+    table.insert(connections, conn)
+    return conn
+end
 
 local function addCorner(parent, radius)
     local c = Instance.new("UICorner")
@@ -17,6 +31,15 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "UniversalGUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = player:WaitForChild("PlayerGui")
+
+_G._universal_cleanup = function()
+    for _, c in ipairs(connections) do
+        pcall(function() c:Disconnect() end)
+    end
+    if ScreenGui then
+        pcall(function() ScreenGui:Destroy() end)
+    end
+end
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Size = UDim2.new(0, 600, 0, 620)
@@ -50,16 +73,6 @@ TitleImage.Image = "rbxassetid://12014037690"
 TitleImage.Rotation = 13
 TitleImage.Parent = TopBar
 
-local CloseButton = Instance.new("TextButton")
-CloseButton.Size = UDim2.new(0, 40, 0, 40)
-CloseButton.Position = UDim2.new(1, -45, 0.5, -20)
-CloseButton.BackgroundTransparency = 1
-CloseButton.Text = "X"
-CloseButton.TextColor3 = Color3.fromRGB(255, 60, 60)
-CloseButton.TextSize = 32
-CloseButton.Font = Enum.Font.GothamBold
-CloseButton.Parent = TopBar
-
 local SubTabsFrame = Instance.new("Frame")
 SubTabsFrame.Size = UDim2.new(1, 0, 0, 45)
 SubTabsFrame.Position = UDim2.new(0, 0, 0, 50)
@@ -77,6 +90,28 @@ local tabNames = {"Main", "Visuals", "Character", "Options", "Players"}
 local tabs = {}
 local contents = {}
 local tabWidth = math.floor((600 - 40) / #tabNames) - 8
+
+-- Helper: wrap a tab's content frame in a ScrollingFrame + inner AutoSize frame.
+local function makeScrollableTab(content)
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, 0, 1, 0)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 6
+    scroll.ScrollBarImageColor3 = Color3.fromRGB(140, 60, 200)
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    scroll.Parent = content
+
+    local inner = Instance.new("Frame")
+    inner.Size = UDim2.new(1, 0, 0, 0)
+    inner.AutomaticSize = Enum.AutomaticSize.Y
+    inner.BackgroundTransparency = 1
+    inner.Parent = scroll
+
+    return scroll, inner
+end
 
 for i, name in ipairs(tabNames) do
     local tab = Instance.new("TextButton")
@@ -109,19 +144,36 @@ for i, name in ipairs(tabNames) do
     table.insert(contents, content)
 end
 
+-- ==================== WHITELIST STATE ====================
+local whitelistedPlayers = {}
+
+local function isWhitelisted(plr)
+    return whitelistedPlayers[plr] == true
+end
+
+local function addWhitelist(plr)
+    if plr then whitelistedPlayers[plr] = true end
+end
+
+local function removeWhitelist(plr)
+    if plr then whitelistedPlayers[plr] = nil end
+end
+
 -- ==================== MAIN TAB ====================
 local mainContent = contents[1]
+local _, MainInner = makeScrollableTab(mainContent)
 
 local MainLeft = Instance.new("Frame")
-MainLeft.Size = UDim2.new(0.48, -5, 1, 0)
+MainLeft.Size = UDim2.new(0.48, -5, 0, 560)
 MainLeft.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 MainLeft.BorderSizePixel = 0
-MainLeft.Parent = mainContent
+MainLeft.Parent = MainInner
 addCorner(MainLeft, UDim.new(0, 10))
 
-local function makeRow(parent, yPos, text, callback)
+local function makeRow(parent, yPos, text, callback, rowHeight)
+    local h = rowHeight or 50
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -24, 0, 55)
+    row.Size = UDim2.new(1, -24, 0, h)
     row.Position = UDim2.new(0, 12, 0, yPos)
     row.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
     row.BorderSizePixel = 0
@@ -133,15 +185,15 @@ local function makeRow(parent, yPos, text, callback)
     lbl.Size = UDim2.new(0.7, 0, 1, 0)
     lbl.BackgroundTransparency = 1
     lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
-    lbl.TextSize = 19
+    lbl.TextSize = 18
     lbl.Font = Enum.Font.GothamSemibold
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Position = UDim2.new(0, 16, 0, 0)
+    lbl.Position = UDim2.new(0, 14, 0, 0)
     lbl.Parent = row
 
     local cb = Instance.new("TextButton")
-    cb.Size = UDim2.new(0, 32, 0, 32)
-    cb.Position = UDim2.new(1, -44, 0.5, -16)
+    cb.Size = UDim2.new(0, 30, 0, 30)
+    cb.Position = UDim2.new(1, -40, 0.5, -15)
     cb.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
     cb.Text = ""
     cb.Parent = row
@@ -168,46 +220,78 @@ fovCircle.Filled = false
 fovCircle.NumSides = 64
 fovCircle.Radius = fovRadius
 
-local _, fovCb = makeRow(MainLeft, 20, "Fov Toggle", function(state)
+local _, fovCb = makeRow(MainLeft, 10, "Fov Toggle", function(state)
     fovEnabled = state
     fovCircle.Visible = fovEnabled and fovVisible
 end)
 
-local fovVisRow, fovVisCb = makeRow(MainLeft, 85, "Fov Visible", function(state)
+local fovVisRow, fovVisCb = makeRow(MainLeft, 68, "Fov Visible", function(state)
     fovVisible = state
     fovCircle.Visible = fovEnabled and fovVisible
 end)
 fovVisCb.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
-do
-    local s = true
-    fovVisCb.MouseButton1Click:Connect(function() s = fovVisible end)
+
+-- ==================== RAINBOW FOV ====================
+local rainbowFOVEnabled = false
+local rainbowFOVHue = 0
+
+local function updateRainbowFOV()
+    if not rainbowFOVEnabled then return end
+    rainbowFOVHue = (rainbowFOVHue + 0.02) % 1
+    fovCircle.Color = Color3.fromHSV(rainbowFOVHue, 1, 1)
 end
+
+makeRow(MainLeft, 126, "Rainbow FOV", function(state)
+    rainbowFOVEnabled = state
+    if not state then
+        fovCircle.Color = Color3.fromRGB(255, 255, 255)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        updateRainbowFOV()
+        task.wait(0.1)
+    end
+end)
+
+-- ==================== TRIGGERBOT STATE ====================
+local triggerbotEnabled = false
+local triggerbotLastClick = 0
+local triggerbotCooldown = 0.00001
+
+makeRow(MainLeft, 184, "Triggerbot", function(state)
+    triggerbotEnabled = state
+end)
 
 local predEnabled = false
 local predAmount = 0.10
-local _, predCb = makeRow(MainLeft, 150, "Prediction", function(state)
+local _, predCb = makeRow(MainLeft, 242, "Prediction", function(state)
     predEnabled = state
 end)
 
 local divider2 = Instance.new("Frame")
 divider2.Size = UDim2.new(1, -24, 0, 2)
-divider2.Position = UDim2.new(0, 12, 0, 215)
+divider2.Position = UDim2.new(0, 12, 0, 300)
 divider2.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
 divider2.BorderSizePixel = 0
 divider2.Parent = MainLeft
 addCorner(divider2, UDim.new(0, 2))
 
 local universalLockEnabled = false
-local _, npcCb = makeRow(MainLeft, 225, "Npc Check", function(state)
+local lockedEntity = nil
+
+local _, npcCb = makeRow(MainLeft, 310, "Npc Check", function(state)
     universalLockEnabled = state
     lockedEntity = nil
 end)
 
+-- ==================== FOV TARGET ====================
 local aimTargetMode = "Head"
 
 local aimRow = Instance.new("Frame")
-aimRow.Size = UDim2.new(1, -24, 0, 55)
-aimRow.Position = UDim2.new(0, 12, 0, 290)
+aimRow.Size = UDim2.new(1, -24, 0, 42)
+aimRow.Position = UDim2.new(0, 12, 0, 368)
 aimRow.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 aimRow.BorderSizePixel = 0
 aimRow.Parent = MainLeft
@@ -215,18 +299,18 @@ addCorner(aimRow, UDim.new(0, 8))
 
 local aimLbl = Instance.new("TextLabel")
 aimLbl.Text = "FOV Target"
-aimLbl.Size = UDim2.new(0.45, 0, 1, 0)
+aimLbl.Size = UDim2.new(0.55, 0, 1, 0)
 aimLbl.BackgroundTransparency = 1
 aimLbl.TextColor3 = Color3.fromRGB(230, 230, 230)
-aimLbl.TextSize = 19
+aimLbl.TextSize = 18
 aimLbl.Font = Enum.Font.GothamSemibold
 aimLbl.TextXAlignment = Enum.TextXAlignment.Left
-aimLbl.Position = UDim2.new(0, 16, 0, 0)
+aimLbl.Position = UDim2.new(0, 14, 0, 0)
 aimLbl.Parent = aimRow
 
 local aimField = Instance.new("TextButton")
-aimField.Size = UDim2.new(0, 120, 0, 30)
-aimField.Position = UDim2.new(1, -132, 0.5, -15)
+aimField.Size = UDim2.new(0, 96, 0, 26)
+aimField.Position = UDim2.new(1, -106, 0.5, -13)
 aimField.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
 aimField.BorderSizePixel = 0
 aimField.Text = ""
@@ -240,27 +324,27 @@ aimStroke.Parent = aimField
 
 local aimFieldVal = Instance.new("TextLabel")
 aimFieldVal.Text = "Head"
-aimFieldVal.Size = UDim2.new(1, -30, 1, 0)
-aimFieldVal.Position = UDim2.new(0, 8, 0, 0)
+aimFieldVal.Size = UDim2.new(1, -24, 1, 0)
+aimFieldVal.Position = UDim2.new(0, 6, 0, 0)
 aimFieldVal.BackgroundTransparency = 1
 aimFieldVal.TextColor3 = Color3.fromRGB(230, 230, 230)
-aimFieldVal.TextSize = 15
+aimFieldVal.TextSize = 13
 aimFieldVal.Font = Enum.Font.GothamSemibold
 aimFieldVal.TextXAlignment = Enum.TextXAlignment.Left
 aimFieldVal.Parent = aimField
 
 local aimArrow = Instance.new("TextLabel")
 aimArrow.Text = "\u{25B2}"
-aimArrow.Size = UDim2.new(0, 18, 0, 18)
-aimArrow.Position = UDim2.new(1, -24, 0.5, -9)
+aimArrow.Size = UDim2.new(0, 16, 0, 16)
+aimArrow.Position = UDim2.new(1, -20, 0.5, -8)
 aimArrow.BackgroundTransparency = 1
 aimArrow.TextColor3 = Color3.fromRGB(235, 235, 235)
-aimArrow.TextSize = 12
+aimArrow.TextSize = 10
 aimArrow.Font = Enum.Font.GothamBold
 aimArrow.Parent = aimField
 
 local aimDropdown = Instance.new("Frame")
-aimDropdown.Size = UDim2.new(0, 120, 0, 84)
+aimDropdown.Size = UDim2.new(0, 96, 0, 60)
 aimDropdown.Position = UDim2.new(0, 0, 1, 2)
 aimDropdown.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
 aimDropdown.BorderSizePixel = 0
@@ -278,12 +362,12 @@ aimList.Parent = aimDropdown
 
 for _, option in ipairs({"Head", "Torso"}) do
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 42)
+    btn.Size = UDim2.new(1, 0, 0, 30)
     btn.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
     btn.BorderSizePixel = 0
     btn.Text = option
     btn.TextColor3 = Color3.fromRGB(230, 230, 230)
-    btn.TextSize = 15
+    btn.TextSize = 13
     btn.Font = Enum.Font.GothamSemibold
     btn.AutoButtonColor = false
     btn.ZIndex = 11
@@ -308,17 +392,130 @@ aimField.MouseButton1Click:Connect(function()
     aimDropdown.Visible = not aimDropdown.Visible
 end)
 
+-- ==================== TRIGGERBOT TYPE ====================
+local triggerbotType = "Click"
+local holdTriggerActive = false
+
+local trigRow = Instance.new("Frame")
+trigRow.Size = UDim2.new(1, -24, 0, 42)
+trigRow.Position = UDim2.new(0, 12, 0, 420)
+trigRow.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+trigRow.BorderSizePixel = 0
+trigRow.Parent = MainLeft
+addCorner(trigRow, UDim.new(0, 8))
+
+local trigLbl = Instance.new("TextLabel")
+trigLbl.Text = "Triggerbot type"
+trigLbl.Size = UDim2.new(0.55, 0, 1, 0)
+trigLbl.BackgroundTransparency = 1
+trigLbl.TextColor3 = Color3.fromRGB(230, 230, 230)
+trigLbl.TextSize = 18
+trigLbl.Font = Enum.Font.GothamSemibold
+trigLbl.TextXAlignment = Enum.TextXAlignment.Left
+trigLbl.Position = UDim2.new(0, 14, 0, 0)
+trigLbl.Parent = trigRow
+
+local trigField = Instance.new("TextButton")
+trigField.Size = UDim2.new(0, 96, 0, 26)
+trigField.Position = UDim2.new(1, -106, 0.5, -13)
+trigField.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+trigField.BorderSizePixel = 0
+trigField.Text = ""
+trigField.AutoButtonColor = false
+trigField.Parent = trigRow
+
+local trigStroke = Instance.new("UIStroke")
+trigStroke.Color = Color3.fromRGB(120, 120, 130)
+trigStroke.Thickness = 1
+trigStroke.Parent = trigField
+
+local trigFieldVal = Instance.new("TextLabel")
+trigFieldVal.Text = "Click"
+trigFieldVal.Size = UDim2.new(1, -24, 1, 0)
+trigFieldVal.Position = UDim2.new(0, 6, 0, 0)
+trigFieldVal.BackgroundTransparency = 1
+trigFieldVal.TextColor3 = Color3.fromRGB(230, 230, 230)
+trigFieldVal.TextSize = 13
+trigFieldVal.Font = Enum.Font.GothamSemibold
+trigFieldVal.TextXAlignment = Enum.TextXAlignment.Left
+trigFieldVal.Parent = trigField
+
+local trigArrow = Instance.new("TextLabel")
+trigArrow.Text = "\u{25B2}"
+trigArrow.Size = UDim2.new(0, 16, 0, 16)
+trigArrow.Position = UDim2.new(1, -20, 0.5, -8)
+trigArrow.BackgroundTransparency = 1
+trigArrow.TextColor3 = Color3.fromRGB(235, 235, 235)
+trigArrow.TextSize = 10
+trigArrow.Font = Enum.Font.GothamBold
+trigArrow.Parent = trigField
+
+local trigDropdown = Instance.new("Frame")
+trigDropdown.Size = UDim2.new(0, 96, 0, 60)
+trigDropdown.Position = UDim2.new(0, 0, 1, 2)
+trigDropdown.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+trigDropdown.BorderSizePixel = 0
+trigDropdown.Visible = false
+trigDropdown.ZIndex = 10
+trigDropdown.Parent = trigField
+
+local trigDropStroke = Instance.new("UIStroke")
+trigDropStroke.Color = Color3.fromRGB(120, 120, 130)
+trigDropStroke.Thickness = 1
+trigDropStroke.Parent = trigDropdown
+
+local trigList = Instance.new("UIListLayout")
+trigList.Parent = trigDropdown
+
+for _, option in ipairs({"Click", "Hold"}) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 30)
+    btn.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+    btn.BorderSizePixel = 0
+    btn.Text = option
+    btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+    btn.TextSize = 13
+    btn.Font = Enum.Font.GothamSemibold
+    btn.AutoButtonColor = false
+    btn.ZIndex = 11
+    btn.Parent = trigDropdown
+
+    local sep = Instance.new("Frame")
+    sep.Size = UDim2.new(1, 0, 0, 1)
+    sep.Position = UDim2.new(0, 0, 1, -1)
+    sep.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+    sep.BorderSizePixel = 0
+    sep.ZIndex = 12
+    sep.Parent = btn
+
+    btn.MouseButton1Click:Connect(function()
+        triggerbotType = option
+        trigFieldVal.Text = option
+        trigDropdown.Visible = false
+        if option ~= "Hold" and holdTriggerActive then
+            local mp = UserInputService:GetMouseLocation()
+            VirtualInputManager:SendMouseButtonEvent(mp.X, mp.Y, 0, false, game, 0)
+            holdTriggerActive = false
+        end
+    end)
+end
+
+trigField.MouseButton1Click:Connect(function()
+    trigDropdown.Visible = not trigDropdown.Visible
+end)
+
+-- ==================== RIGHT COLUMN SLIDERS ====================
 local MainRight = Instance.new("Frame")
-MainRight.Size = UDim2.new(0.48, -5, 1, 0)
+MainRight.Size = UDim2.new(0.48, -5, 0, 200)
 MainRight.Position = UDim2.new(0.52, 0, 0, 0)
 MainRight.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 MainRight.BorderSizePixel = 0
-MainRight.Parent = mainContent
+MainRight.Parent = MainInner
 addCorner(MainRight, UDim.new(0, 10))
 
 local function makeSlider(parent, yPos, labelText, minVal, maxVal, defaultVal, onChanged)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, -24, 0, 70)
+    frame.Size = UDim2.new(1, -24, 0, 62)
     frame.Position = UDim2.new(0, 12, 0, yPos)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
     frame.BorderSizePixel = 0
@@ -327,29 +524,29 @@ local function makeSlider(parent, yPos, labelText, minVal, maxVal, defaultVal, o
 
     local lbl = Instance.new("TextLabel")
     lbl.Text = labelText
-    lbl.Size = UDim2.new(0.65, 0, 0, 28)
-    lbl.Position = UDim2.new(0, 16, 0, 8)
+    lbl.Size = UDim2.new(0.65, 0, 0, 24)
+    lbl.Position = UDim2.new(0, 14, 0, 6)
     lbl.BackgroundTransparency = 1
     lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
-    lbl.TextSize = 19
+    lbl.TextSize = 17
     lbl.Font = Enum.Font.GothamSemibold
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
     local valLbl = Instance.new("TextLabel")
-    valLbl.Text = tostring(defaultVal)
-    valLbl.Size = UDim2.new(0.3, 0, 0, 28)
-    valLbl.Position = UDim2.new(0.68, 0, 0, 8)
+    valLbl.Text = tostring(math.floor(defaultVal))
+    valLbl.Size = UDim2.new(0.3, 0, 0, 24)
+    valLbl.Position = UDim2.new(0.68, 0, 0, 6)
     valLbl.BackgroundTransparency = 1
     valLbl.TextColor3 = Color3.fromRGB(255, 100, 255)
-    valLbl.TextSize = 17
+    valLbl.TextSize = 15
     valLbl.Font = Enum.Font.GothamBold
     valLbl.TextXAlignment = Enum.TextXAlignment.Right
     valLbl.Parent = frame
 
     local track = Instance.new("Frame")
     track.Size = UDim2.new(1, -24, 0, 8)
-    track.Position = UDim2.new(0, 12, 0, 46)
+    track.Position = UDim2.new(0, 12, 0, 40)
     track.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
     track.BorderSizePixel = 0
     track.Parent = frame
@@ -363,7 +560,7 @@ local function makeSlider(parent, yPos, labelText, minVal, maxVal, defaultVal, o
     addCorner(fill, UDim.new(0, 4))
 
     local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Size = UDim2.new(0, 16, 0, 16)
     knob.AnchorPoint = Vector2.new(0.5, 0.5)
     knob.Position = UDim2.new((defaultVal - minVal) / (maxVal - minVal), 0, 0.5, 0)
     knob.BackgroundColor3 = Color3.fromRGB(255, 100, 255)
@@ -376,7 +573,7 @@ local function makeSlider(parent, yPos, labelText, minVal, maxVal, defaultVal, o
         local tp = track.AbsolutePosition.X
         local ts = track.AbsoluteSize.X
         local rel = math.clamp((x - tp) / ts, 0, 1)
-        local val = minVal + rel * (maxVal - minVal)
+        local val = math.floor(minVal + rel * (maxVal - minVal))
         fill.Size = UDim2.new(rel, 0, 1, 0)
         knob.Position = UDim2.new(rel, 0, 0.5, 0)
         valLbl.Text = tostring(val)
@@ -408,17 +605,16 @@ local function makeSlider(parent, yPos, labelText, minVal, maxVal, defaultVal, o
     return valLbl
 end
 
-makeSlider(MainRight, 20, "Fov Size", 30, 350, 120, function(v)
-    fovRadius = math.floor(v)
+makeSlider(MainRight, 10, "Fov Size", 30, 350, 120, function(v)
+    fovRadius = v
     fovCircle.Radius = fovRadius
 end)
 
-makeSlider(MainRight, 100, "Prediction", 0, 100, 10, function(v)
+makeSlider(MainRight, 80, "Prediction", 0, 100, 10, function(v)
     predAmount = v / 100
 end)
 
 -- ==================== UNIVERSAL LOCK LOGIC ====================
-local lockedEntity = nil
 local universalPredVelocity = Vector3.zero
 local universalLastPos = nil
 local universalLastTime = nil
@@ -440,6 +636,7 @@ end
 local function isValidTarget(plr)
     if not plr or plr == player then return false end
     if not plr.Character then return false end
+    if isWhitelisted(plr) then return false end
     local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
     local hum = plr.Character:FindFirstChild("Humanoid")
     return hrp and hum and hum.Health > 0
@@ -558,7 +755,27 @@ local function getPredRoot()
     return nil
 end
 
-RunService.RenderStepped:Connect(function()
+local function fireTriggerbotClick()
+    local now = tick()
+    if now - triggerbotLastClick < triggerbotCooldown then return end
+    triggerbotLastClick = now
+    local mousePos = UserInputService:GetMouseLocation()
+    VirtualInputManager:SendMouseButtonEvent(mousePos.X, mousePos.Y, 0, true, game, 0)
+    VirtualInputManager:SendMouseButtonEvent(mousePos.X, mousePos.Y, 0, false, game, 0)
+end
+
+local function setHoldTrigger(down)
+    if down == holdTriggerActive then return end
+    local mousePos = UserInputService:GetMouseLocation()
+    if down then
+        VirtualInputManager:SendMouseButtonEvent(mousePos.X, mousePos.Y, 0, true, game, 0)
+    else
+        VirtualInputManager:SendMouseButtonEvent(mousePos.X, mousePos.Y, 0, false, game, 0)
+    end
+    holdTriggerActive = down
+end
+
+track(RunService.RenderStepped:Connect(function()
     local mousePos = UserInputService:GetMouseLocation()
 
     if fovEnabled then
@@ -606,24 +823,44 @@ RunService.RenderStepped:Connect(function()
         fovCircle.Visible = false
         clearLock()
     end
-end)
+
+    local triggerLocked = false
+    if triggerbotEnabled and not guiVisible and lockedEntity and entityType then
+        if entityType == "player" then
+            triggerLocked = isValidTarget(lockedEntity)
+        elseif entityType == "npc" then
+            triggerLocked = lockedEntity.rootPart ~= nil
+                and lockedEntity.hum ~= nil
+                and lockedEntity.hum.Health > 0
+        end
+    end
+
+    if triggerbotType == "Click" then
+        if triggerLocked then
+            fireTriggerbotClick()
+        end
+    else
+        setHoldTrigger(triggerLocked)
+    end
+end))
 
 -- ==================== VISUALS TAB ====================
 local visualsContent = contents[2]
+local _, VisInner = makeScrollableTab(visualsContent)
 
 local VisLeft = Instance.new("Frame")
-VisLeft.Size = UDim2.new(0.48, -5, 1, 0)
+VisLeft.Size = UDim2.new(0.48, -5, 0, 280)
 VisLeft.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 VisLeft.BorderSizePixel = 0
-VisLeft.Parent = visualsContent
+VisLeft.Parent = VisInner
 addCorner(VisLeft, UDim.new(0, 10))
 
 local VisRight = Instance.new("Frame")
-VisRight.Size = UDim2.new(0.48, -5, 1, 0)
+VisRight.Size = UDim2.new(0.48, -5, 0, 280)
 VisRight.Position = UDim2.new(0.52, 0, 0, 0)
 VisRight.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 VisRight.BorderSizePixel = 0
-VisRight.Parent = visualsContent
+VisRight.Parent = VisInner
 addCorner(VisRight, UDim.new(0, 10))
 
 local espEnabled = false
@@ -846,12 +1083,121 @@ local function updateSkeletonForPlayer(plr)
     end
 end
 
-makeRow(VisLeft, 20, "ESP", function(state)
+-- ==================== BORDER ESP ====================
+local borderESPEnabled = false
+local borderCornerSize = 10
+local borderThickness = 1.5
+local borderColor = Color3.fromRGB(255, 255, 255)
+local borderESPData = {}
+local borderESPLastRebuild = 0
+local BORDER_REBUILD_INTERVAL = 3
+
+local function createBorderESPForPlayer(plr)
+    if plr == player or borderESPData[plr] then return end
+    local lines = {}
+    for i = 1, 8 do
+        local line = Drawing.new("Line")
+        line.Visible = false
+        line.Color = borderColor
+        line.Thickness = borderThickness
+        line.Transparency = 1
+        table.insert(lines, line)
+    end
+    borderESPData[plr] = { lines = lines }
+end
+
+local function removeBorderESPForPlayer(plr)
+    local data = borderESPData[plr]
+    if not data then return end
+    for _, line in ipairs(data.lines) do line:Remove() end
+    borderESPData[plr] = nil
+end
+
+local function removeAllBorderESP()
+    for plr, _ in pairs(borderESPData) do
+        removeBorderESPForPlayer(plr)
+    end
+end
+
+local function getCharacterScreenBounds(character)
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local any = false
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+            if onScreen then
+                any = true
+                if sp.X < minX then minX = sp.X end
+                if sp.Y < minY then minY = sp.Y end
+                if sp.X > maxX then maxX = sp.X end
+                if sp.Y > maxY then maxY = sp.Y end
+            end
+        end
+    end
+    if not any then return nil end
+    return minX, minY, maxX, maxY
+end
+
+local function drawBorderForPlayer(plr)
+    local data = borderESPData[plr]
+    if not data then return end
+    local character = plr.Character
+    if not character then
+        for _, line in ipairs(data.lines) do line.Visible = false end
+        return
+    end
+    local minX, minY, maxX, maxY = getCharacterScreenBounds(character)
+    if not minX then
+        for _, line in ipairs(data.lines) do line.Visible = false end
+        return
+    end
+    local pad = 4
+    minX = minX - pad
+    minY = minY - pad
+    maxX = maxX + pad
+    maxY = maxY + pad
+
+    local cs = math.min(borderCornerSize, (maxX - minX) * 0.4, (maxY - minY) * 0.4)
+
+    local segments = {
+        { Vector2.new(minX, minY), Vector2.new(minX + cs, minY) },
+        { Vector2.new(minX, minY), Vector2.new(minX, minY + cs) },
+        { Vector2.new(maxX, minY), Vector2.new(maxX - cs, minY) },
+        { Vector2.new(maxX, minY), Vector2.new(maxX, minY + cs) },
+        { Vector2.new(maxX, maxY), Vector2.new(maxX - cs, maxY) },
+        { Vector2.new(maxX, maxY), Vector2.new(maxX, maxY - cs) },
+        { Vector2.new(minX, maxY), Vector2.new(minX + cs, maxY) },
+        { Vector2.new(minX, maxY), Vector2.new(minX, maxY - cs) },
+    }
+    for i, seg in ipairs(segments) do
+        local line = data.lines[i]
+        if line then
+            line.From = seg[1]
+            line.To = seg[2]
+            line.Visible = true
+        end
+    end
+end
+
+makeRow(VisLeft, 10, "ESP", function(state)
     espEnabled = state
     toggleESP(espEnabled)
 end)
 
-makeRow(VisLeft, 85, "Name ESP", function(state)
+makeRow(VisLeft, 68, "Border ESP", function(state)
+    borderESPEnabled = state
+    if not borderESPEnabled then
+        removeAllBorderESP()
+    else
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= player then createBorderESPForPlayer(plr) end
+        end
+        borderESPLastRebuild = tick()
+    end
+end)
+
+makeRow(VisLeft, 126, "Name ESP", function(state)
     nameESPEnabled = state
     if not nameESPEnabled then
         removeAllNameLabels()
@@ -862,7 +1208,7 @@ makeRow(VisLeft, 85, "Name ESP", function(state)
     end
 end)
 
-makeRow(VisLeft, 150, "Skeleton ESP", function(state)
+makeRow(VisLeft, 184, "Skeleton ESP", function(state)
     skeletonEnabled = state
     if not skeletonEnabled then
         removeAllSkeletons()
@@ -883,6 +1229,8 @@ end)
 Players.PlayerRemoving:Connect(function(plr)
     removeNameLabel(plr)
     removeSkeletonForPlayer(plr)
+    removeBorderESPForPlayer(plr)
+    whitelistedPlayers[plr] = nil
 end)
 
 for _, plr in ipairs(Players:GetPlayers()) do
@@ -902,7 +1250,7 @@ for _, plr in ipairs(Players:GetPlayers()) do
     end
 end
 
-RunService.RenderStepped:Connect(function()
+track(RunService.RenderStepped:Connect(function()
     if nameESPEnabled then
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= player then
@@ -919,24 +1267,51 @@ RunService.RenderStepped:Connect(function()
             end
         end
     end
-end)
+end))
+
+track(RunService.RenderStepped:Connect(function()
+    if not borderESPEnabled then return end
+
+    local now = tick()
+    if now - borderESPLastRebuild >= BORDER_REBUILD_INTERVAL then
+        borderESPLastRebuild = now
+        local current = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= player then
+                current[plr] = true
+                if not borderESPData[plr] then createBorderESPForPlayer(plr) end
+            end
+        end
+        for plr, _ in pairs(borderESPData) do
+            if not current[plr] then removeBorderESPForPlayer(plr) end
+        end
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player then
+            if not borderESPData[plr] then createBorderESPForPlayer(plr) end
+            drawBorderForPlayer(plr)
+        end
+    end
+end))
 
 -- ==================== CHARACTER TAB ====================
 local characterContent = contents[3]
+local _, CharInner = makeScrollableTab(characterContent)
 
 local CharLeft = Instance.new("Frame")
-CharLeft.Size = UDim2.new(0.48, -5, 1, 0)
+CharLeft.Size = UDim2.new(0.48, -5, 0, 350)
 CharLeft.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 CharLeft.BorderSizePixel = 0
-CharLeft.Parent = characterContent
+CharLeft.Parent = CharInner
 addCorner(CharLeft, UDim.new(0, 10))
 
 local CharRight = Instance.new("Frame")
-CharRight.Size = UDim2.new(0.48, -5, 1, 0)
+CharRight.Size = UDim2.new(0.48, -5, 0, 220)
 CharRight.Position = UDim2.new(0.52, 0, 0, 0)
 CharRight.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 CharRight.BorderSizePixel = 0
-CharRight.Parent = characterContent
+CharRight.Parent = CharInner
 addCorner(CharRight, UDim.new(0, 10))
 
 local flyEnabled = false
@@ -953,8 +1328,6 @@ local attachModeEnabled = false
 local isAttached = false
 local attachedTarget = nil
 local attachConnection = nil
-local targetLastPos = nil
-local targetVelocity = Vector3.zero
 
 local function makeKeybindBox(parent, posX, posY, getCb, setCb)
     local box = Instance.new("Frame")
@@ -982,7 +1355,7 @@ local function makeKeybindBox(parent, posX, posY, getCb, setCb)
     label.BackgroundTransparency = 1
     label.Text = getCb()
     label.TextColor3 = Color3.fromRGB(255, 100, 255)
-    label.TextSize = 14
+    label.TextSize = 13
     label.Font = Enum.Font.GothamBold
     label.Parent = box
 
@@ -992,7 +1365,7 @@ local function makeKeybindBox(parent, posX, posY, getCb, setCb)
     textBox.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
     textBox.Text = ""
     textBox.TextColor3 = Color3.fromRGB(255, 100, 255)
-    textBox.TextSize = 14
+    textBox.TextSize = 13
     textBox.Font = Enum.Font.GothamBold
     textBox.ClearTextOnFocus = false
     textBox.TextEditable = false
@@ -1046,7 +1419,7 @@ local noclipKeybind = ""
 
 local function makeKeybindRow(parent, yPos, text, setKeybindCallback)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -24, 0, 55)
+    row.Size = UDim2.new(1, -24, 0, 50)
     row.Position = UDim2.new(0, 12, 0, yPos)
     row.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
     row.BorderSizePixel = 0
@@ -1058,43 +1431,43 @@ local function makeKeybindRow(parent, yPos, text, setKeybindCallback)
     lbl.Size = UDim2.new(0.6, 0, 1, 0)
     lbl.BackgroundTransparency = 1
     lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
-    lbl.TextSize = 19
+    lbl.TextSize = 18
     lbl.Font = Enum.Font.GothamSemibold
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Position = UDim2.new(0, 48, 0, 0)
+    lbl.Position = UDim2.new(0, 46, 0, 0)
     lbl.Parent = row
 
     local cb = Instance.new("TextButton")
-    cb.Size = UDim2.new(0, 32, 0, 32)
-    cb.Position = UDim2.new(1, -44, 0.5, -16)
+    cb.Size = UDim2.new(0, 30, 0, 30)
+    cb.Position = UDim2.new(1, -40, 0.5, -15)
     cb.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
     cb.Text = ""
     cb.Parent = row
     addCorner(cb, UDim.new(0, 8))
 
-    makeKeybindBox(row, 12, 14,
+    makeKeybindBox(row, 12, 12,
         function() return setKeybindCallback.get() ~= "" and setKeybindCallback.get() or "-" end,
         function(ch) setKeybindCallback.set(ch) end)
 
     return row, cb
 end
 
-local _, flyCb = makeKeybindRow(CharLeft, 20, "Fly", {
+local _, flyCb = makeKeybindRow(CharLeft, 10, "Fly", {
     get = function() return flyKeybind end,
     set = function(v) flyKeybind = v end,
 })
 
-local _, noclipCb = makeKeybindRow(CharLeft, 85, "Noclip", {
+local _, noclipCb = makeKeybindRow(CharLeft, 68, "Noclip", {
     get = function() return noclipKeybind end,
     set = function(v) noclipKeybind = v end,
 })
 
-local _, speedCb = makeKeybindRow(CharLeft, 150, "Speed", {
+local _, speedCb = makeKeybindRow(CharLeft, 126, "Speed", {
     get = function() return speedKeybind end,
     set = function(v) speedKeybind = v end,
 })
 
-local _, hoverCb = makeRow(CharLeft, 215, "Hover (Press H)", function(state)
+makeRow(CharLeft, 184, "Hover (Press H)", function(state)
     hoverEnabled = state
     if not hoverEnabled and isHovering then
         if hoverConnection then hoverConnection:Disconnect() hoverConnection = nil end
@@ -1103,7 +1476,7 @@ local _, hoverCb = makeRow(CharLeft, 215, "Hover (Press H)", function(state)
     end
 end)
 
-local _, attachCb = makeRow(CharLeft, 280, "Attach Mode (H to attach)", function(state)
+makeRow(CharLeft, 242, "Attach Mode (H to attach)", function(state)
     attachModeEnabled = state
     if not attachModeEnabled and isAttached then
         if attachConnection then attachConnection:Disconnect() attachConnection = nil end
@@ -1112,16 +1485,16 @@ local _, attachCb = makeRow(CharLeft, 280, "Attach Mode (H to attach)", function
     end
 end)
 
-makeSlider(CharRight, 20, "Fly speed", 30, 300, 50, function(v)
-    flySpeedValue = math.floor(v)
+makeSlider(CharRight, 10, "Fly speed", 30, 300, 50, function(v)
+    flySpeedValue = v
 end)
 
-makeSlider(CharRight, 100, "Speed Amount", 16, 250, 50, function(v)
-    currentSpeedValue = math.floor(v)
+makeSlider(CharRight, 80, "Speed Amount", 16, 250, 50, function(v)
+    currentSpeedValue = v
 end)
 
-makeSlider(CharRight, 180, "Hover Range", 1, 50, 10, function(v)
-    hoverRange = math.floor(v)
+makeSlider(CharRight, 150, "Hover Range", 1, 50, 10, function(v)
+    hoverRange = v
 end)
 
 -- ==================== CHARACTER LOGIC ====================
@@ -1189,7 +1562,7 @@ local function applySmoothSpeed()
         speedBodyVelocity.Velocity = Vector3.zero
         speedBodyVelocity.Parent = hrp
         if speedConnection then speedConnection:Disconnect() end
-        speedConnection = RunService.RenderStepped:Connect(function()
+        speedConnection = track(RunService.RenderStepped:Connect(function()
             if not speedEnabled or not player.Character then return end
             local c = player.Character
             local h = c:FindFirstChild("HumanoidRootPart")
@@ -1208,7 +1581,7 @@ local function applySmoothSpeed()
                 speedBodyVelocity.Velocity = Vector3.zero
             end
             hu.PlatformStand = false
-        end)
+        end))
     else
         if speedBodyVelocity then speedBodyVelocity:Destroy() speedBodyVelocity = nil end
         if speedConnection then speedConnection:Disconnect() speedConnection = nil end
@@ -1233,13 +1606,13 @@ speedCb.MouseButton1Click:Connect(toggleSpeed)
 
 local function enableNoclip()
     if noclipConnection then noclipConnection:Disconnect() end
-    noclipConnection = RunService.Stepped:Connect(function()
+    noclipConnection = track(RunService.Stepped:Connect(function()
         local char = player.Character
         if not char then return end
         for _, part in ipairs(char:GetDescendants()) do
             if part:IsA("BasePart") then part.CanCollide = false end
         end
-    end)
+    end))
 end
 
 local function disableNoclip()
@@ -1265,14 +1638,16 @@ local function getPlayerLookingAt()
     local closestPlayer, closestDistance = nil, math.huge
     for _, targetPlayer in ipairs(Players:GetPlayers()) do
         if targetPlayer ~= player and targetPlayer.Character then
-            local hrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local screenPos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
-                if onScreen then
-                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(mouseLocation.X, mouseLocation.Y)).Magnitude
-                    if dist < 150 and dist < closestDistance then
-                        closestDistance = dist
-                        closestPlayer = targetPlayer
+            if not isWhitelisted(targetPlayer) then
+                local hrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(mouseLocation.X, mouseLocation.Y)).Magnitude
+                        if dist < 150 and dist < closestDistance then
+                            closestDistance = dist
+                            closestPlayer = targetPlayer
+                        end
                     end
                 end
             end
@@ -1299,7 +1674,7 @@ local function onHPressed()
                 if hrp and hum then
                     hum.AutoRotate = false
                     hum.PlatformStand = true
-                    hoverConnection = RunService.Heartbeat:Connect(function()
+                    hoverConnection = track(RunService.Heartbeat:Connect(function()
                         if not isHovering or not hoverTarget or not hoverTarget.Character then return end
                         local tchar = hoverTarget.Character
                         local thead = tchar:FindFirstChild("Head") or tchar:FindFirstChild("UpperTorso") or tchar:FindFirstChild("Torso") or tchar:FindFirstChild("HumanoidRootPart")
@@ -1314,7 +1689,7 @@ local function onHPressed()
                         cHrp.AssemblyLinearVelocity = Vector3.zero
                         cHum.PlatformStand = true
                         cHum.AutoRotate = false
-                    end)
+                    end))
                 end
             end
         end
@@ -1334,14 +1709,13 @@ local function onHPressed()
     end
 end
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if guiVisible then return end
     if input.KeyCode == Enum.KeyCode.H then onHPressed() end
-end)
+end))
 
--- FLY render loop
-RunService.RenderStepped:Connect(function()
+track(RunService.RenderStepped:Connect(function()
     if not flyEnabled then return end
     local character = player.Character
     if not character then return end
@@ -1354,14 +1728,14 @@ RunService.RenderStepped:Connect(function()
     if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cf.RightVector end
     if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cf.RightVector end
     if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0, 1, 0) end
-    if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir = moveDir - Vector3.new(0, 1, 0) end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir = moveDir - Vector3.new(0, 1, 0) end
     if moveDir.Magnitude > 0 then
         flyBodyVelocity.Velocity = moveDir.Unit * flySpeedValue
     else
         flyBodyVelocity.Velocity = Vector3.zero
     end
     flyBodyGyro.CFrame = cf
-end)
+end))
 
 player.CharacterAdded:Connect(function()
     if flyEnabled then task.wait(0.5) enableFly() end
@@ -1370,7 +1744,7 @@ player.CharacterAdded:Connect(function()
 end)
 
 -- ==================== KEYBIND LISTENER ====================
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if guiVisible then return end
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1379,25 +1753,26 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     elseif speedKeybind ~= "" and keyName == speedKeybind then toggleSpeed()
     elseif noclipKeybind ~= "" and keyName == noclipKeybind then toggleNoclip()
     end
-end)
+end))
 
 -- ==================== OPTIONS TAB ====================
 local optionsContent = contents[4]
+local _, OptInner = makeScrollableTab(optionsContent)
 
 local OptLeft = Instance.new("Frame")
-OptLeft.Size = UDim2.new(0.48, -5, 1, 0)
+OptLeft.Size = UDim2.new(0.48, -5, 0, 220)
 OptLeft.BackgroundColor3 = Color3.fromRGB(23, 23, 28)
 OptLeft.BorderSizePixel = 0
-OptLeft.Parent = optionsContent
+OptLeft.Parent = OptInner
 addCorner(OptLeft, UDim.new(0, 10))
 
 local antiFlingEnabled = false
 local antiFlingConnection = nil
 
-makeRow(OptLeft, 20, "Anti Fling", function(state)
+makeRow(OptLeft, 10, "Anti Fling", function(state)
     antiFlingEnabled = state
     if antiFlingEnabled then
-        antiFlingConnection = RunService.Stepped:Connect(function()
+        antiFlingConnection = track(RunService.Stepped:Connect(function()
             local char = player.Character
             if not char then return end
             local root = char:FindFirstChild("HumanoidRootPart")
@@ -1411,7 +1786,7 @@ makeRow(OptLeft, 20, "Anti Fling", function(state)
                     root.AssemblyAngularVelocity = Vector3.zero
                 end
             end
-        end)
+        end))
     else
         if antiFlingConnection then antiFlingConnection:Disconnect() antiFlingConnection = nil end
         local char = player.Character
@@ -1421,6 +1796,60 @@ makeRow(OptLeft, 20, "Anti Fling", function(state)
             end
         end
     end
+end)
+
+local rejoinBtn = Instance.new("TextButton")
+rejoinBtn.Text = "Rejoin"
+rejoinBtn.Size = UDim2.new(1, -24, 0, 50)
+rejoinBtn.Position = UDim2.new(0, 12, 0, 68)
+rejoinBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+rejoinBtn.BorderSizePixel = 0
+rejoinBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+rejoinBtn.TextSize = 18
+rejoinBtn.Font = Enum.Font.GothamSemibold
+rejoinBtn.AutoButtonColor = false
+rejoinBtn.Parent = OptLeft
+addCorner(rejoinBtn, UDim.new(0, 8))
+
+rejoinBtn.MouseEnter:Connect(function()
+    rejoinBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+end)
+rejoinBtn.MouseLeave:Connect(function()
+    rejoinBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+end)
+
+rejoinBtn.MouseButton1Click:Connect(function()
+    pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+    end)
+end)
+
+local destroyBtn = Instance.new("TextButton")
+destroyBtn.Text = "Destroy Script"
+destroyBtn.Size = UDim2.new(1, -24, 0, 50)
+destroyBtn.Position = UDim2.new(0, 12, 0, 126)
+destroyBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+destroyBtn.BorderSizePixel = 0
+destroyBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+destroyBtn.TextSize = 18
+destroyBtn.Font = Enum.Font.GothamSemibold
+destroyBtn.AutoButtonColor = false
+destroyBtn.Parent = OptLeft
+addCorner(destroyBtn, UDim.new(0, 8))
+
+destroyBtn.MouseEnter:Connect(function()
+    destroyBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+end)
+destroyBtn.MouseLeave:Connect(function()
+    destroyBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+end)
+
+destroyBtn.MouseButton1Click:Connect(function()
+    if _G._universal_cleanup then
+        pcall(_G._universal_cleanup)
+        _G._universal_cleanup = nil
+    end
+    print("Script destroyed")
 end)
 
 -- ==================== PLAYERS TAB ====================
@@ -1448,7 +1877,7 @@ PlayersTitle.Font = Enum.Font.GothamBold
 PlayersTitle.Parent = PlayersBox
 
 local Scrolling = Instance.new("ScrollingFrame")
-Scrolling.Size = UDim2.new(1, -20, 1, -130)
+Scrolling.Size = UDim2.new(1, -20, 1, -160)
 Scrolling.Position = UDim2.new(0, 10, 0, 45)
 Scrolling.BackgroundTransparency = 1
 Scrolling.BorderSizePixel = 0
@@ -1462,8 +1891,8 @@ UIList.Padding = UDim.new(0, 6)
 UIList.Parent = Scrolling
 
 local BottomPanel = Instance.new("Frame")
-BottomPanel.Size = UDim2.new(1, -20, 0, 70)
-BottomPanel.Position = UDim2.new(0, 10, 1, -80)
+BottomPanel.Size = UDim2.new(1, -20, 0, 130)
+BottomPanel.Position = UDim2.new(0, 10, 1, -140)
 BottomPanel.BackgroundColor3 = Color3.fromRGB(22, 22, 27)
 BottomPanel.BorderSizePixel = 0
 BottomPanel.Parent = PlayersBox
@@ -1471,34 +1900,96 @@ addCorner(BottomPanel, UDim.new(0, 8))
 
 local selectedLabel = Instance.new("TextLabel")
 selectedLabel.Text = "No player selected"
-selectedLabel.Size = UDim2.new(1, 0, 0.5, 0)
+selectedLabel.Size = UDim2.new(1, -16, 0, 22)
+selectedLabel.Position = UDim2.new(0, 8, 0, 6)
 selectedLabel.BackgroundTransparency = 1
 selectedLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
-selectedLabel.TextSize = 16
+selectedLabel.TextSize = 15
 selectedLabel.Font = Enum.Font.Gotham
+selectedLabel.TextXAlignment = Enum.TextXAlignment.Left
 selectedLabel.Parent = BottomPanel
 
 local teleportBtn = Instance.new("TextButton")
 teleportBtn.Text = "Teleport to Player"
-teleportBtn.Size = UDim2.new(0.48, 0, 0, 32)
-teleportBtn.Position = UDim2.new(0.02, 0, 0.55, 0)
+teleportBtn.Size = UDim2.new(1, -16, 0, 28)
+teleportBtn.Position = UDim2.new(0, 8, 0, 32)
 teleportBtn.BackgroundColor3 = Color3.fromRGB(80, 20, 90)
+teleportBtn.BorderSizePixel = 0
 teleportBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-teleportBtn.TextSize = 16
+teleportBtn.TextSize = 14
 teleportBtn.Font = Enum.Font.GothamSemibold
+teleportBtn.AutoButtonColor = false
 teleportBtn.Parent = BottomPanel
 addCorner(teleportBtn, UDim.new(0, 6))
 
 local spectateBtn = Instance.new("TextButton")
 spectateBtn.Text = "Spectate Player"
-spectateBtn.Size = UDim2.new(0.48, 0, 0, 32)
-spectateBtn.Position = UDim2.new(0.51, 0, 0.55, 0)
+spectateBtn.Size = UDim2.new(1, -16, 0, 28)
+spectateBtn.Position = UDim2.new(0, 8, 0, 62)
 spectateBtn.BackgroundColor3 = Color3.fromRGB(80, 20, 90)
+spectateBtn.BorderSizePixel = 0
 spectateBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-spectateBtn.TextSize = 16
+spectateBtn.TextSize = 14
 spectateBtn.Font = Enum.Font.GothamSemibold
+spectateBtn.AutoButtonColor = false
 spectateBtn.Parent = BottomPanel
 addCorner(spectateBtn, UDim.new(0, 6))
+
+local whitelistBtn = Instance.new("TextButton")
+whitelistBtn.Text = "Whitelist Player"
+whitelistBtn.Size = UDim2.new(1, -16, 0, 28)
+whitelistBtn.Position = UDim2.new(0, 8, 0, 92)
+whitelistBtn.BackgroundColor3 = Color3.fromRGB(80, 20, 90)
+whitelistBtn.BorderSizePixel = 0
+whitelistBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+whitelistBtn.TextSize = 14
+whitelistBtn.Font = Enum.Font.GothamSemibold
+whitelistBtn.AutoButtonColor = false
+whitelistBtn.Parent = BottomPanel
+addCorner(whitelistBtn, UDim.new(0, 6))
+
+local playerEntries = {}
+
+local function updateWhitelistTag(plr)
+    local data = playerEntries[plr]
+    if not data then return end
+    if isWhitelisted(plr) then
+        data.tag.Visible = true
+        data.tag.Text = "[WHITELISTED]"
+    else
+        data.tag.Visible = false
+    end
+end
+
+local function updateWhitelistButton()
+    if selectedPlayer then
+        if isWhitelisted(selectedPlayer) then
+            whitelistBtn.Text = "Unwhitelist Player"
+            whitelistBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+        else
+            whitelistBtn.Text = "Whitelist Player"
+            whitelistBtn.BackgroundColor3 = Color3.fromRGB(80, 20, 90)
+        end
+    else
+        whitelistBtn.Text = "Whitelist Player"
+        whitelistBtn.BackgroundColor3 = Color3.fromRGB(80, 20, 90)
+    end
+end
+
+local function updateSelectedLabel()
+    if selectedPlayer then
+        if isWhitelisted(selectedPlayer) then
+            selectedLabel.Text = "Selected: " .. selectedPlayer.DisplayName .. "  [WHITELISTED]"
+            selectedLabel.TextColor3 = Color3.fromRGB(100, 220, 100)
+        else
+            selectedLabel.Text = "Selected: " .. selectedPlayer.DisplayName
+            selectedLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+        end
+    else
+        selectedLabel.Text = "No player selected"
+        selectedLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+    end
+end
 
 local function createPlayerEntry(plr)
     local entry = Instance.new("Frame")
@@ -1519,6 +2010,18 @@ local function createPlayerEntry(plr)
     displayLabel.TextXAlignment = Enum.TextXAlignment.Left
     displayLabel.Parent = entry
 
+    local wlTag = Instance.new("TextLabel")
+    wlTag.Text = "[WHITELISTED]"
+    wlTag.Size = UDim2.new(0, 120, 0, 22)
+    wlTag.Position = UDim2.new(1, -130, 0, 6)
+    wlTag.BackgroundTransparency = 1
+    wlTag.TextColor3 = Color3.fromRGB(100, 220, 100)
+    wlTag.TextSize = 13
+    wlTag.Font = Enum.Font.GothamBold
+    wlTag.TextXAlignment = Enum.TextXAlignment.Right
+    wlTag.Visible = isWhitelisted(plr)
+    wlTag.Parent = entry
+
     local usernameLabel = Instance.new("TextLabel")
     usernameLabel.Text = "@" .. plr.Name
     usernameLabel.Size = UDim2.new(1, -30, 0, 18)
@@ -1530,10 +2033,13 @@ local function createPlayerEntry(plr)
     usernameLabel.TextXAlignment = Enum.TextXAlignment.Left
     usernameLabel.Parent = entry
 
+    playerEntries[plr] = {tag = wlTag, entry = entry}
+
     entry.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             selectedPlayer = plr
-            selectedLabel.Text = "Selected: " .. plr.DisplayName
+            updateSelectedLabel()
+            updateWhitelistButton()
         end
     end)
 end
@@ -1542,6 +2048,7 @@ local function refreshPlayers()
     for _, child in ipairs(Scrolling:GetChildren()) do
         if child:IsA("Frame") then child:Destroy() end
     end
+    playerEntries = {}
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= player then createPlayerEntry(plr) end
     end
@@ -1550,7 +2057,29 @@ end
 
 refreshPlayers()
 Players.PlayerAdded:Connect(refreshPlayers)
-Players.PlayerRemoving:Connect(refreshPlayers)
+Players.PlayerRemoving:Connect(function(plr)
+    whitelistedPlayers[plr] = nil
+    if selectedPlayer == plr then
+        selectedPlayer = nil
+        updateSelectedLabel()
+        updateWhitelistButton()
+    end
+    refreshPlayers()
+end)
+
+whitelistBtn.MouseButton1Click:Connect(function()
+    if not selectedPlayer then return end
+    if isWhitelisted(selectedPlayer) then
+        removeWhitelist(selectedPlayer)
+    else
+        addWhitelist(selectedPlayer)
+    end
+    updateWhitelistButton()
+    updateSelectedLabel()
+    for plr, _ in pairs(playerEntries) do
+        updateWhitelistTag(plr)
+    end
+end)
 
 teleportBtn.MouseButton1Click:Connect(function()
     if selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart") then
@@ -1578,7 +2107,7 @@ spectateBtn.MouseButton1Click:Connect(function()
                 isSpectating = true
                 spectateBtn.Text = "Stop Spectating"
                 Camera.CameraType = Enum.CameraType.Scriptable
-                spectateConnection = RunService.RenderStepped:Connect(function()
+                spectateConnection = track(RunService.RenderStepped:Connect(function()
                     if not isSpectating or not selectedPlayer or not selectedPlayer.Character then
                         stopSpectating()
                         return
@@ -1601,7 +2130,7 @@ spectateBtn.MouseButton1Click:Connect(function()
                     local offsetDir = Vector3.new(-math.sin(spectateCurrentYaw) * cosPitch, sinPitch, -math.cos(spectateCurrentYaw) * cosPitch)
                     local desiredPos = pivotPos + offsetDir * spectateCurrentDistance
                     Camera.CFrame = CFrame.lookAt(desiredPos, pivotPos + Vector3.new(0, 1.5, 0))
-                end)
+                end))
             end
         end
     end
@@ -1644,12 +2173,21 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if input.KeyCode == Enum.KeyCode.F1 then
         ScreenGui.Enabled = not ScreenGui.Enabled
         guiVisible = ScreenGui.Enabled
+        if not guiVisible then setHoldTrigger(false) end
     end
-end)
+end))
+
+track(RunService.RenderStepped:Connect(function()
+    if holdTriggerActive and triggerbotType == "Hold" then
+        if not (triggerbotEnabled and lockedEntity and entityType) then
+            setHoldTrigger(false)
+        end
+    end
+end))
 
 print("Universal GUI loaded")
