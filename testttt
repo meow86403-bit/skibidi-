@@ -1,11 +1,11 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local player = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
--- Helper: create a rounded corner without consuming a top-level local
 local function addCorner(parent, radius)
     local c = Instance.new("UICorner")
     c.CornerRadius = radius
@@ -13,12 +13,105 @@ local function addCorner(parent, radius)
     return c
 end
 
+local function makeKeybindBox(parent, posX, posY, getCallback, setCallback)
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 26, 0, 26)
+    box.Position = UDim2.new(0, posX, 0, posY)
+    box.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+    box.BorderSizePixel = 0
+    box.Parent = parent
+    addCorner(box, UDim.new(0, 5))
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(90, 90, 105)
+    stroke.Thickness = 1
+    stroke.Parent = box
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = box
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = getCallback()
+    label.TextColor3 = Color3.fromRGB(255, 100, 255)
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamBold
+    label.Parent = box
+
+    local textBox = Instance.new("TextBox")
+    textBox.Size = UDim2.new(1, 0, 1, 0)
+    textBox.BackgroundTransparency = 0
+    textBox.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+    textBox.Text = ""
+    textBox.TextColor3 = Color3.fromRGB(255, 100, 255)
+    textBox.TextSize = 14
+    textBox.Font = Enum.Font.GothamBold
+    textBox.ClearTextOnFocus = false
+    textBox.TextEditable = false
+    textBox.Visible = false
+    textBox.Parent = box
+
+    local capturing = false
+
+    local function startCapture()
+        capturing = true
+        textBox.TextEditable = true
+        textBox.Visible = true
+        textBox.Text = ""
+        label.Visible = false
+        textBox:CaptureFocus()
+        box.BackgroundColor3 = Color3.fromRGB(60, 30, 80)
+        stroke.Color = Color3.fromRGB(255, 100, 255)
+    end
+
+    local function endCapture()
+        capturing = false
+        textBox.TextEditable = false
+        textBox.Visible = false
+        textBox:ReleaseFocus()
+        label.Visible = true
+        box.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+        stroke.Color = Color3.fromRGB(90, 90, 105)
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        if capturing then
+            endCapture()
+        else
+            startCapture()
+        end
+    end)
+
+    textBox.FocusLost:Connect(function()
+        if not capturing then return end
+        local t = textBox.Text
+        if t == "" or t == "\27" then
+            setCallback("")
+            label.Text = "-"
+            endCapture()
+            return
+        end
+        local ch = string.upper(string.sub(t, 1, 1))
+        setCallback(ch)
+        label.Text = ch
+        endCapture()
+    end)
+
+    return {box = box, btn = btn, label = label, textBox = textBox, endCapture = endCapture}
+end
+
+local guiVisible = true
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "UniversalGUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = player:WaitForChild("PlayerGui")
 
--- Main Frame
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
 MainFrame.Size = UDim2.new(0, 600, 0, 620)
@@ -27,7 +120,6 @@ MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
 MainFrame.BorderSizePixel = 0
 MainFrame.Parent = ScreenGui
 
--- Top Bar
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
 TopBar.Size = UDim2.new(1, 0, 0, 50)
@@ -69,7 +161,6 @@ TitleImageGlow.Parent = TopBar
 
 TitleImage.ZIndex = 2
 
--- Close Button
 local CloseButton = Instance.new("TextButton")
 CloseButton.Name = "CloseButton"
 CloseButton.Size = UDim2.new(0, 40, 0, 40)
@@ -81,11 +172,6 @@ CloseButton.TextSize = 32
 CloseButton.Font = Enum.Font.GothamBold
 CloseButton.Parent = TopBar
 
-CloseButton.MouseButton1Click:Connect(function()
-    ScreenGui:Destroy()
-end)
-
--- Sub Tabs
 local SubTabsFrame = Instance.new("Frame")
 SubTabsFrame.Name = "SubTabsFrame"
 SubTabsFrame.Size = UDim2.new(1, 0, 0, 45)
@@ -93,7 +179,6 @@ SubTabsFrame.Position = UDim2.new(0, 0, 0, 50)
 SubTabsFrame.BackgroundTransparency = 1
 SubTabsFrame.Parent = MainFrame
 
--- Divider
 local Divider = Instance.new("Frame")
 Divider.Name = "Divider"
 Divider.Size = UDim2.new(1, 0, 0, 2)
@@ -102,7 +187,6 @@ Divider.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
 Divider.BorderSizePixel = 0
 Divider.Parent = MainFrame
 
--- Tab names without "Games"
 local tabNames = {"Main", "Visuals", "Character", "Options", "Players"}
 local tabs = {}
 local contents = {}
@@ -157,7 +241,6 @@ MainLeftPanel.Parent = mainContent
 
 addCorner(MainLeftPanel, UDim.new(0, 10))
 
--- FOV Toggle Row
 local FOVFrame = Instance.new("Frame")
 FOVFrame.Size = UDim2.new(1, -24, 0, 55)
 FOVFrame.Position = UDim2.new(0, 12, 0, 20)
@@ -187,10 +270,38 @@ FOVCheckbox.Parent = FOVFrame
 
 addCorner(FOVCheckbox, UDim.new(0, 8))
 
--- Prediction Row
+local FOVVisibleFrame = Instance.new("Frame")
+FOVVisibleFrame.Size = UDim2.new(1, -24, 0, 55)
+FOVVisibleFrame.Position = UDim2.new(0, 12, 0, 85)
+FOVVisibleFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+FOVVisibleFrame.BorderSizePixel = 0
+FOVVisibleFrame.Parent = MainLeftPanel
+
+addCorner(FOVVisibleFrame, UDim.new(0, 8))
+
+local FOVVisibleLabel = Instance.new("TextLabel")
+FOVVisibleLabel.Text = "Fov Visible"
+FOVVisibleLabel.Size = UDim2.new(0.7, 0, 1, 0)
+FOVVisibleLabel.BackgroundTransparency = 1
+FOVVisibleLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+FOVVisibleLabel.TextSize = 19
+FOVVisibleLabel.Font = Enum.Font.GothamSemibold
+FOVVisibleLabel.TextXAlignment = Enum.TextXAlignment.Left
+FOVVisibleLabel.Position = UDim2.new(0, 16, 0, 0)
+FOVVisibleLabel.Parent = FOVVisibleFrame
+
+local FOVVisibleCheckbox = Instance.new("TextButton")
+FOVVisibleCheckbox.Size = UDim2.new(0, 32, 0, 32)
+FOVVisibleCheckbox.Position = UDim2.new(1, -44, 0.5, -16)
+FOVVisibleCheckbox.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
+FOVVisibleCheckbox.Text = ""
+FOVVisibleCheckbox.Parent = FOVVisibleFrame
+
+addCorner(FOVVisibleCheckbox, UDim.new(0, 8))
+
 local PredFrame = Instance.new("Frame")
 PredFrame.Size = UDim2.new(1, -24, 0, 55)
-PredFrame.Position = UDim2.new(0, 12, 0, 85)
+PredFrame.Position = UDim2.new(0, 12, 0, 150)
 PredFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 PredFrame.BorderSizePixel = 0
 PredFrame.Parent = MainLeftPanel
@@ -217,21 +328,49 @@ PredCheckbox.Parent = PredFrame
 
 addCorner(PredCheckbox, UDim.new(0, 8))
 
--- ==================== DIVIDER LINE ====================
+-- Spinbot Row
+local SpinbotFrame = Instance.new("Frame")
+SpinbotFrame.Size = UDim2.new(1, -24, 0, 55)
+SpinbotFrame.Position = UDim2.new(0, 12, 0, 215)
+SpinbotFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+SpinbotFrame.BorderSizePixel = 0
+SpinbotFrame.Parent = MainLeftPanel
+
+addCorner(SpinbotFrame, UDim.new(0, 8))
+
+local SpinbotLabel = Instance.new("TextLabel")
+SpinbotLabel.Text = "Spin bot"
+SpinbotLabel.Size = UDim2.new(0.7, 0, 1, 0)
+SpinbotLabel.BackgroundTransparency = 1
+SpinbotLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+SpinbotLabel.TextSize = 19
+SpinbotLabel.Font = Enum.Font.GothamSemibold
+SpinbotLabel.TextXAlignment = Enum.TextXAlignment.Left
+SpinbotLabel.Position = UDim2.new(0, 16, 0, 0)
+SpinbotLabel.Parent = SpinbotFrame
+
+local SpinbotCheckbox = Instance.new("TextButton")
+SpinbotCheckbox.Size = UDim2.new(0, 32, 0, 32)
+SpinbotCheckbox.Position = UDim2.new(1, -44, 0.5, -16)
+SpinbotCheckbox.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+SpinbotCheckbox.Text = ""
+SpinbotCheckbox.Parent = SpinbotFrame
+
+addCorner(SpinbotCheckbox, UDim.new(0, 8))
+
 local MainDivider = Instance.new("Frame")
 MainDivider.Name = "MainDivider"
 MainDivider.Size = UDim2.new(1, -24, 0, 2)
-MainDivider.Position = UDim2.new(0, 12, 0, 150)
+MainDivider.Position = UDim2.new(0, 12, 0, 280)
 MainDivider.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
 MainDivider.BorderSizePixel = 0
 MainDivider.Parent = MainLeftPanel
 
 addCorner(MainDivider, UDim.new(0, 2))
 
--- ==================== NPC/PLAYER LOCK SECTION ====================
 local NpcFrame = Instance.new("Frame")
 NpcFrame.Size = UDim2.new(1, -24, 0, 55)
-NpcFrame.Position = UDim2.new(0, 12, 0, 160)
+NpcFrame.Position = UDim2.new(0, 12, 0, 290)
 NpcFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 NpcFrame.BorderSizePixel = 0
 NpcFrame.Parent = MainLeftPanel
@@ -258,7 +397,151 @@ NpcCheckbox.Parent = NpcFrame
 
 addCorner(NpcCheckbox, UDim.new(0, 8))
 
--- RIGHT PANEL
+local AimTargetFrame = Instance.new("Frame")
+AimTargetFrame.Size = UDim2.new(1, -24, 0, 55)
+AimTargetFrame.Position = UDim2.new(0, 12, 0, 355)
+AimTargetFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+AimTargetFrame.BorderSizePixel = 0
+AimTargetFrame.Parent = MainLeftPanel
+
+addCorner(AimTargetFrame, UDim.new(0, 8))
+
+local AimTargetLabel = Instance.new("TextLabel")
+AimTargetLabel.Text = "FOV Target"
+AimTargetLabel.Size = UDim2.new(0.45, 0, 1, 0)
+AimTargetLabel.BackgroundTransparency = 1
+AimTargetLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+AimTargetLabel.TextSize = 19
+AimTargetLabel.Font = Enum.Font.GothamSemibold
+AimTargetLabel.TextXAlignment = Enum.TextXAlignment.Left
+AimTargetLabel.Position = UDim2.new(0, 16, 0, 0)
+AimTargetLabel.Parent = AimTargetFrame
+
+local AimField = Instance.new("TextButton")
+AimField.Size = UDim2.new(0, 120, 0, 30)
+AimField.Position = UDim2.new(1, -132, 0.5, -15)
+AimField.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+AimField.BorderSizePixel = 0
+AimField.Text = ""
+AimField.AutoButtonColor = false
+AimField.Parent = AimTargetFrame
+
+local AimFieldStroke = Instance.new("UIStroke")
+AimFieldStroke.Color = Color3.fromRGB(120, 120, 130)
+AimFieldStroke.Thickness = 1
+AimFieldStroke.Parent = AimField
+
+local AimFieldValue = Instance.new("TextLabel")
+AimFieldValue.Text = "Head"
+AimFieldValue.Size = UDim2.new(1, -30, 1, 0)
+AimFieldValue.Position = UDim2.new(0, 8, 0, 0)
+AimFieldValue.BackgroundTransparency = 1
+AimFieldValue.TextColor3 = Color3.fromRGB(230, 230, 230)
+AimFieldValue.TextSize = 15
+AimFieldValue.Font = Enum.Font.GothamSemibold
+AimFieldValue.TextXAlignment = Enum.TextXAlignment.Left
+AimFieldValue.Parent = AimField
+
+local AimFieldArrow = Instance.new("TextLabel")
+AimFieldArrow.Text = "\u{25B2}"
+AimFieldArrow.Size = UDim2.new(0, 18, 0, 18)
+AimFieldArrow.Position = UDim2.new(1, -24, 0.5, -9)
+AimFieldArrow.BackgroundTransparency = 1
+AimFieldArrow.TextColor3 = Color3.fromRGB(235, 235, 235)
+AimFieldArrow.TextSize = 12
+AimFieldArrow.Font = Enum.Font.GothamBold
+AimFieldArrow.TextXAlignment = Enum.TextXAlignment.Center
+AimFieldArrow.Parent = AimField
+
+local AimDropdown = Instance.new("Frame")
+AimDropdown.Size = UDim2.new(0, 120, 0, 0)
+AimDropdown.Position = UDim2.new(0, 0, 1, 2)
+AimDropdown.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+AimDropdown.BorderSizePixel = 0
+AimDropdown.Visible = false
+AimDropdown.ZIndex = 10
+AimDropdown.Parent = AimField
+
+local AimDropdownStroke = Instance.new("UIStroke")
+AimDropdownStroke.Color = Color3.fromRGB(120, 120, 130)
+AimDropdownStroke.Thickness = 1
+AimDropdownStroke.Parent = AimDropdown
+
+local AimDropdownList = Instance.new("UIListLayout")
+AimDropdownList.SortOrder = Enum.SortOrder.LayoutOrder
+AimDropdownList.Padding = UDim.new(0, 0)
+AimDropdownList.Parent = AimDropdown
+
+local aimTargetOptions = {"Head", "Torso"}
+local aimDropdownOpen = false
+local aimTargetMode = "Head"
+
+local function resolveAimPosition(character)
+    if not character then return nil end
+    if aimTargetMode == "Head" then
+        local h = character:FindFirstChild("Head")
+        return h and h.Position or nil
+    elseif aimTargetMode == "Torso" then
+        local t = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+        return t and t.Position or nil
+    end
+    return nil
+end
+
+local function buildAimDropdown()
+    for _, child in ipairs(AimDropdown:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+    for i, option in ipairs(aimTargetOptions) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, 42)
+        btn.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+        btn.BorderSizePixel = 0
+        btn.Text = option
+        btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+        btn.TextSize = 15
+        btn.Font = Enum.Font.GothamSemibold
+        btn.LayoutOrder = i
+        btn.AutoButtonColor = false
+        btn.ZIndex = 11
+        btn.Parent = AimDropdown
+
+        local sep = Instance.new("Frame")
+        sep.Size = UDim2.new(1, 0, 0, 1)
+        sep.Position = UDim2.new(0, 0, 1, -1)
+        sep.BackgroundColor3 = Color3.fromRGB(90, 90, 100)
+        sep.BorderSizePixel = 0
+        sep.ZIndex = 12
+        sep.Parent = btn
+
+        btn.MouseEnter:Connect(function()
+            btn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+        end)
+        btn.MouseLeave:Connect(function()
+            btn.BackgroundColor3 = Color3.fromRGB(42, 42, 48)
+        end)
+        btn.MouseButton1Click:Connect(function()
+            aimTargetMode = option
+            AimFieldValue.Text = option
+            AimDropdown.Visible = false
+            aimDropdownOpen = false
+        end)
+    end
+    AimDropdown.Size = UDim2.new(0, 120, 0, #aimTargetOptions * 42)
+end
+
+buildAimDropdown()
+
+AimField.MouseButton1Click:Connect(function()
+    aimDropdownOpen = not aimDropdownOpen
+    AimDropdown.Visible = aimDropdownOpen
+    if aimDropdownOpen then
+        AimDropdown.Size = UDim2.new(0, 120, 0, #aimTargetOptions * 42)
+    end
+end)
+
 local MainRightPanel = Instance.new("Frame")
 MainRightPanel.Size = UDim2.new(0.48, -5, 1, 0)
 MainRightPanel.Position = UDim2.new(0.52, 0, 0, 0)
@@ -326,7 +609,6 @@ SliderKnob.Parent = SliderTrack
 
 addCorner(SliderKnob, UDim.new(1, 0))
 
--- Prediction Slider Frame
 local PredSizeFrame = Instance.new("Frame")
 PredSizeFrame.Size = UDim2.new(1, -24, 0, 70)
 PredSizeFrame.Position = UDim2.new(0, 12, 0, 100)
@@ -387,6 +669,7 @@ addCorner(PredSliderKnob, UDim.new(1, 0))
 
 -- ==================== FOV CIRCLE LOGIC ====================
 local fovEnabled = false
+local fovVisible = true
 local fovRadius = 120
 local fovCircle = Drawing.new("Circle")
 fovCircle.Visible = false
@@ -438,7 +721,13 @@ end)
 FOVCheckbox.MouseButton1Click:Connect(function()
     fovEnabled = not fovEnabled
     FOVCheckbox.BackgroundColor3 = fovEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
-    fovCircle.Visible = fovEnabled
+    fovCircle.Visible = fovEnabled and fovVisible
+end)
+
+FOVVisibleCheckbox.MouseButton1Click:Connect(function()
+    fovVisible = not fovVisible
+    FOVVisibleCheckbox.BackgroundColor3 = fovVisible and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
+    fovCircle.Visible = fovEnabled and fovVisible
 end)
 
 -- ==================== PREDICTION SLIDER LOGIC ====================
@@ -486,8 +775,277 @@ PredCheckbox.MouseButton1Click:Connect(function()
     PredCheckbox.BackgroundColor3 = predEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
 end)
 
+-- ==================== SPINBOT ====================
+-- Spins the local character via BodyGyro (camera untouched). While enabled
+-- and the menu is hidden, picks the closest live, on-screen humanoid within
+-- spinbotRadius studs (NPCs included when Npc Check is on), moves the virtual
+-- mouse onto it, and holds LMB until it dies, leaves range, or leaves the
+-- screen. Then it re-scans.
+local universalLockEnabled = false -- Npc Check toggle (UNIVERSAL LOCK section) writes this same variable
+
+local spinbotEnabled = false
+local spinbotGyro = nil
+local spinbotAngle = 0
+local spinbotSpinSpeed = 25          -- radians per second
+local spinbotRadius = 50             -- studs
+local spinbotScanInterval = 0.25     -- seconds between target scans
+local spinbotNextScan = 0
+local spinbotCurrentTarget = nil
+local spinbotCurrentRoot = nil
+local spinbotLmbHeld = false
+local spinbotLmbPos = Vector2.zero
+
+-- UNVERIFIED: offset between viewport coords (WorldToViewportPoint) and the
+-- coords VirtualInputManager expects. 0,0 is the assumption. If clicks land
+-- consistently above/below the red dot, set Y to the observed pixel error.
+local SPINBOT_VIM_OFFSET = Vector2.new(0, 0)
+
+-- Own ScreenGui so F1 (which disables the main ScreenGui) does not hide the
+-- dot, and IgnoreGuiInset makes its pixels match viewport coordinates.
+local CursorGui = Instance.new("ScreenGui")
+CursorGui.Name = "SpinbotCursorGui"
+CursorGui.ResetOnSpawn = false
+CursorGui.IgnoreGuiInset = true
+CursorGui.DisplayOrder = 1000
+CursorGui.Parent = player:WaitForChild("PlayerGui")
+
+local cursorDot = Instance.new("Frame")
+cursorDot.Name = "SpinbotCursor"
+cursorDot.Size = UDim2.new(0, 8, 0, 8)
+cursorDot.AnchorPoint = Vector2.new(0.5, 0.5)
+cursorDot.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+cursorDot.BorderSizePixel = 0
+cursorDot.Visible = false
+cursorDot.ZIndex = 100
+cursorDot.Parent = CursorGui
+
+local cursorDotCorner = Instance.new("UICorner")
+cursorDotCorner.CornerRadius = UDim.new(1, 0)
+cursorDotCorner.Parent = cursorDot
+
+local function sendMouseMove(x, y)
+    local ok = pcall(function()
+        VirtualInputManager:SendMouseMoveEvent(x, y, game)
+    end)
+    if not ok and type(mousemoveabs) == "function" then
+        pcall(mousemoveabs, x, y)
+    end
+end
+
+local function sendMouseButton(x, y, isDown)
+    return pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, isDown, game, 0)
+    end)
+end
+
+local function isOnScreen(part)
+    local _, onScreen = workspace.CurrentCamera:WorldToViewportPoint(part.Position)
+    return onScreen
+end
+
+local function findClosestTargetInRadius()
+    local myChar = player.Character
+    if not myChar then return nil end
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    local myPos = myRoot.Position
+
+    local bestHum, bestRoot = nil, nil
+    local bestDist = spinbotRadius
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player and plr.Character then
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and hrp then
+                local d = (hrp.Position - myPos).Magnitude
+                if d <= bestDist and isOnScreen(hrp) then
+                    bestDist, bestHum, bestRoot = d, hum, hrp
+                end
+            end
+        end
+    end
+
+    if universalLockEnabled then
+        for _, desc in ipairs(workspace:GetDescendants()) do
+            if desc:IsA("Humanoid") and desc.Health > 0 then
+                local model = desc.Parent
+                if model and not Players:GetPlayerFromCharacter(model) then
+                    local hrp = model:FindFirstChild("HumanoidRootPart")
+                        or model:FindFirstChild("UpperTorso")
+                        or model:FindFirstChild("Torso")
+                    if hrp then
+                        local d = (hrp.Position - myPos).Magnitude
+                        if d <= bestDist and isOnScreen(hrp) then
+                            bestDist, bestHum, bestRoot = d, desc, hrp
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if bestHum then
+        return bestHum, bestRoot
+    end
+    return nil
+end
+
+local function releaseLmb()
+    if spinbotLmbHeld then
+        sendMouseButton(spinbotLmbPos.X, spinbotLmbPos.Y, false)
+        spinbotLmbHeld = false
+    end
+end
+
+local function holdLmbAt(screenPos)
+    local vx = math.floor(screenPos.X + SPINBOT_VIM_OFFSET.X)
+    local vy = math.floor(screenPos.Y + SPINBOT_VIM_OFFSET.Y)
+    spinbotLmbPos = Vector2.new(vx, vy)
+
+    -- Move every frame so hover checks (which read mouse location, not click
+    -- coords) see the cursor on the target. Press once, hold until releaseLmb.
+    sendMouseMove(vx, vy)
+    if not spinbotLmbHeld then
+        if sendMouseButton(vx, vy, true) then
+            spinbotLmbHeld = true
+        end
+    end
+end
+
+local function makeSpinbotGyro(hrp)
+    for _, v in ipairs(hrp:GetChildren()) do
+        if v:IsA("BodyGyro") and v.Name == "SpinbotGyro" then
+            v:Destroy()
+        end
+    end
+    local g = Instance.new("BodyGyro")
+    g.Name = "SpinbotGyro"
+    g.MaxTorque = Vector3.new(0, 1e6, 0)
+    g.P = 1e6
+    g.D = 500
+    g.CFrame = hrp.CFrame
+    g.Parent = hrp
+    return g
+end
+
+local function startSpinbot()
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+
+    hum.AutoRotate = false
+    spinbotGyro = makeSpinbotGyro(hrp)
+
+    spinbotAngle = 0
+    spinbotNextScan = 0
+    spinbotCurrentTarget = nil
+    spinbotCurrentRoot = nil
+    cursorDot.Visible = false
+end
+
+local function stopSpinbot()
+    releaseLmb()
+    if spinbotGyro then
+        spinbotGyro:Destroy()
+        spinbotGyro = nil
+    end
+    spinbotCurrentTarget = nil
+    spinbotCurrentRoot = nil
+    cursorDot.Visible = false
+    UserInputService.MouseIconEnabled = true
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.AutoRotate = true end
+    end
+end
+
+SpinbotCheckbox.MouseButton1Click:Connect(function()
+    spinbotEnabled = not spinbotEnabled
+    SpinbotCheckbox.BackgroundColor3 = spinbotEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
+    if spinbotEnabled then
+        startSpinbot()
+    else
+        stopSpinbot()
+    end
+end)
+
+player.CharacterAdded:Connect(function()
+    if spinbotEnabled then
+        task.wait(0.3)
+        if spinbotEnabled then startSpinbot() end
+    end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+    if not spinbotEnabled then return end
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+    local cam = workspace.CurrentCamera
+
+    if not spinbotGyro or spinbotGyro.Parent ~= hrp then
+        spinbotGyro = makeSpinbotGyro(hrp)
+        hum.AutoRotate = false
+    end
+
+    spinbotAngle = spinbotAngle + spinbotSpinSpeed * dt
+    if spinbotAngle > math.pi * 2 then spinbotAngle = spinbotAngle - math.pi * 2 end
+    local pos = hrp.Position
+    spinbotGyro.CFrame = CFrame.new(pos) * CFrame.Angles(0, spinbotAngle, 0)
+
+    -- Menu open: keep spinning, but release LMB, hide the dot, and show the
+    -- real cursor so menu clicks work and do not fire the weapon.
+    if guiVisible then
+        releaseLmb()
+        cursorDot.Visible = false
+        UserInputService.MouseIconEnabled = true
+        return
+    end
+    UserInputService.MouseIconEnabled = false
+
+    -- Validate current target: alive, in range, on screen.
+    local screenPos = nil
+    if spinbotCurrentTarget and spinbotCurrentRoot
+        and spinbotCurrentTarget.Parent and spinbotCurrentRoot.Parent
+        and spinbotCurrentTarget.Health > 0
+        and (spinbotCurrentRoot.Position - pos).Magnitude <= spinbotRadius then
+        local sp, onScreen = cam:WorldToViewportPoint(spinbotCurrentRoot.Position)
+        if onScreen then screenPos = sp end
+    end
+
+    if not screenPos then
+        releaseLmb()
+        spinbotCurrentTarget = nil
+        spinbotCurrentRoot = nil
+        local now = os.clock()
+        if now >= spinbotNextScan then
+            spinbotNextScan = now + spinbotScanInterval
+            local nextHum, nextRoot = findClosestTargetInRadius()
+            if nextHum and nextRoot then
+                spinbotCurrentTarget = nextHum
+                spinbotCurrentRoot = nextRoot
+                local sp, onScreen = cam:WorldToViewportPoint(nextRoot.Position)
+                if onScreen then screenPos = sp end
+            end
+        end
+    end
+
+    if screenPos then
+        cursorDot.Position = UDim2.new(0, screenPos.X, 0, screenPos.Y)
+        cursorDot.Visible = true
+        holdLmbAt(Vector2.new(screenPos.X, screenPos.Y))
+    else
+        cursorDot.Visible = false
+    end
+end)
+
 -- ==================== UNIVERSAL LOCK ====================
-local universalLockEnabled = false
 local lockedEntity = nil
 local universalPredVelocity = Vector3.zero
 local universalLastPos = nil
@@ -610,12 +1168,36 @@ NpcCheckbox.MouseButton1Click:Connect(function()
     clearUniversalLock()
 end)
 
+local function getAimPositionFromLock()
+    if not lockedEntity then return nil end
+    if entityType == "player" then
+        if not isValidTarget(lockedEntity) then return nil end
+        return resolveAimPosition(lockedEntity.Character)
+    elseif entityType == "npc" then
+        local npc = lockedEntity
+        if not npc or not npc.model or not npc.hum or npc.hum.Health <= 0 then return nil end
+        return resolveAimPosition(npc.model)
+    end
+    return nil
+end
+
+local function getPredictionRoot()
+    if not lockedEntity then return nil end
+    if entityType == "player" then
+        if not lockedEntity.Character then return nil end
+        return lockedEntity.Character:FindFirstChild("HumanoidRootPart")
+    elseif entityType == "npc" then
+        return lockedEntity.rootPart
+    end
+    return nil
+end
+
 RunService.RenderStepped:Connect(function(dt)
     local mousePos = UserInputService:GetMouseLocation()
 
     if fovEnabled then
         fovCircle.Position = mousePos
-        fovCircle.Visible = true
+        fovCircle.Visible = fovVisible
 
         if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
             if not universalLockEnabled then
@@ -626,22 +1208,20 @@ RunService.RenderStepped:Connect(function(dt)
                 end
 
                 if isValidTarget(lockedEntity) then
-                    local hrp = lockedEntity.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        local aimPos = hrp.Position
-
+                    local aimPos = getAimPositionFromLock()
+                    if aimPos then
                         if predEnabled then
                             local now = tick()
                             if universalLastPos and universalLastTime then
                                 local frameDt = now - universalLastTime
                                 if frameDt > 0 then
-                                    local rawVel = (hrp.Position - universalLastPos) / frameDt
+                                    local rawVel = (aimPos - universalLastPos) / frameDt
                                     universalPredVelocity = universalPredVelocity:Lerp(rawVel, PRED_SMOOTH)
                                 end
                             end
-                            universalLastPos = hrp.Position
+                            universalLastPos = aimPos
                             universalLastTime = tick()
-                            aimPos = hrp.Position + universalPredVelocity * (predAmount * 0.15)
+                            aimPos = aimPos + universalPredVelocity * (predAmount * 0.15)
                         else
                             universalPredVelocity = Vector3.zero
                             universalLastPos = nil
@@ -665,37 +1245,21 @@ RunService.RenderStepped:Connect(function(dt)
                 end
 
                 if lockedEntity then
-                    local aimPos = nil
-                    local rootPart = nil
-                    
-                    if entityType == "player" then
-                        local plr = lockedEntity
-                        if plr.Character then
-                            rootPart = plr.Character:FindFirstChild("HumanoidRootPart")
-                            if rootPart then
-                                aimPos = rootPart.Position
-                            end
-                        end
-                    else
-                        rootPart = lockedEntity.rootPart
-                        if rootPart then
-                            aimPos = rootPart.Position
-                        end
-                    end
-                    
-                    if aimPos and rootPart then
+                    local aimPos = getAimPositionFromLock()
+                    local predRoot = getPredictionRoot()
+                    if aimPos and predRoot then
                         if predEnabled then
                             local now = tick()
                             if universalLastPos and universalLastTime then
                                 local frameDt = now - universalLastTime
                                 if frameDt > 0 then
-                                    local rawVel = (rootPart.Position - universalLastPos) / frameDt
+                                    local rawVel = (predRoot.Position - universalLastPos) / frameDt
                                     universalPredVelocity = universalPredVelocity:Lerp(rawVel, PRED_SMOOTH)
                                 end
                             end
-                            universalLastPos = rootPart.Position
+                            universalLastPos = predRoot.Position
                             universalLastTime = tick()
-                            aimPos = rootPart.Position + universalPredVelocity * (predAmount * 0.15)
+                            aimPos = aimPos + universalPredVelocity * (predAmount * 0.15)
                         else
                             universalPredVelocity = Vector3.zero
                             universalLastPos = nil
@@ -730,7 +1294,6 @@ LeftPanel.Parent = visualsContent
 
 addCorner(LeftPanel, UDim.new(0, 10))
 
--- ESP Row
 local ESPFrame = Instance.new("Frame")
 ESPFrame.Size = UDim2.new(1, -24, 0, 55)
 ESPFrame.Position = UDim2.new(0, 12, 0, 20)
@@ -760,7 +1323,6 @@ ESPCheckbox.Parent = ESPFrame
 
 addCorner(ESPCheckbox, UDim.new(0, 8))
 
--- Name ESP Row
 local NameESPFrame = Instance.new("Frame")
 NameESPFrame.Size = UDim2.new(1, -24, 0, 55)
 NameESPFrame.Position = UDim2.new(0, 12, 0, 85)
@@ -790,7 +1352,6 @@ NameESPCheckbox.Parent = NameESPFrame
 
 addCorner(NameESPCheckbox, UDim.new(0, 8))
 
--- Skeleton ESP Row
 local SkeletonFrame = Instance.new("Frame")
 SkeletonFrame.Size = UDim2.new(1, -24, 0, 55)
 SkeletonFrame.Position = UDim2.new(0, 12, 0, 150)
@@ -820,7 +1381,6 @@ SkeletonCheckbox.Parent = SkeletonFrame
 
 addCorner(SkeletonCheckbox, UDim.new(0, 8))
 
--- RIGHT PANEL
 local RightPanel = Instance.new("Frame")
 RightPanel.Size = UDim2.new(0.48, -5, 1, 0)
 RightPanel.Position = UDim2.new(0.52, 0, 0, 0)
@@ -967,7 +1527,6 @@ local function updateNameLabel(plr)
         return
     end
 
-    -- Position above the head, fixed offset in world space
     local aboveHead = head.Position + Vector3.new(0, 3.5, 0)
     local screenPos, onScreen = Camera:WorldToViewportPoint(aboveHead)
 
@@ -979,7 +1538,6 @@ local function updateNameLabel(plr)
 
     local pos = Vector2.new(screenPos.X, screenPos.Y)
 
-    -- Display name on top, username below it
     nameLabels[plr].display.Text = plr.DisplayName
     nameLabels[plr].display.Position = pos
     nameLabels[plr].display.Visible = true
@@ -1245,7 +1803,6 @@ print("Visuals tab loaded - ESP, Name ESP and Skeleton ESP")
 -- ==================== CHARACTER TAB ====================
 local characterContent = contents[3]
 
--- LEFT PANEL
 local CharLeftPanel = Instance.new("Frame")
 CharLeftPanel.Size = UDim2.new(0.48, -5, 1, 0)
 CharLeftPanel.Position = UDim2.new(0, 0, 0, 0)
@@ -1255,7 +1812,18 @@ CharLeftPanel.Parent = characterContent
 
 addCorner(CharLeftPanel, UDim.new(0, 10))
 
--- Fly Row
+local flyEnabled = false
+local noclipEnabled = false
+local noclipConnection = nil
+local speedEnabled = false
+local currentSpeedValue = 50
+local speedBodyVelocity = nil
+local speedConnection = nil
+
+local flyKeybind = ""
+local speedKeybind = ""
+local noclipKeybind = ""
+
 local FlyFrame = Instance.new("Frame")
 FlyFrame.Size = UDim2.new(1, -24, 0, 55)
 FlyFrame.Position = UDim2.new(0, 12, 0, 20)
@@ -1267,13 +1835,13 @@ addCorner(FlyFrame, UDim.new(0, 8))
 
 local FlyLabel = Instance.new("TextLabel")
 FlyLabel.Text = "Fly"
-FlyLabel.Size = UDim2.new(0.7, 0, 1, 0)
+FlyLabel.Size = UDim2.new(0.6, 0, 1, 0)
 FlyLabel.BackgroundTransparency = 1
 FlyLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 FlyLabel.TextSize = 19
 FlyLabel.Font = Enum.Font.GothamSemibold
 FlyLabel.TextXAlignment = Enum.TextXAlignment.Left
-FlyLabel.Position = UDim2.new(0, 16, 0, 0)
+FlyLabel.Position = UDim2.new(0, 48, 0, 0)
 FlyLabel.Parent = FlyFrame
 
 local FlyCheckbox = Instance.new("TextButton")
@@ -1285,7 +1853,6 @@ FlyCheckbox.Parent = FlyFrame
 
 addCorner(FlyCheckbox, UDim.new(0, 8))
 
--- Noclip Row
 local NoclipFrame = Instance.new("Frame")
 NoclipFrame.Size = UDim2.new(1, -24, 0, 55)
 NoclipFrame.Position = UDim2.new(0, 12, 0, 85)
@@ -1297,13 +1864,13 @@ addCorner(NoclipFrame, UDim.new(0, 8))
 
 local NoclipLabel = Instance.new("TextLabel")
 NoclipLabel.Text = "Noclip"
-NoclipLabel.Size = UDim2.new(0.7, 0, 1, 0)
+NoclipLabel.Size = UDim2.new(0.6, 0, 1, 0)
 NoclipLabel.BackgroundTransparency = 1
 NoclipLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 NoclipLabel.TextSize = 19
 NoclipLabel.Font = Enum.Font.GothamSemibold
 NoclipLabel.TextXAlignment = Enum.TextXAlignment.Left
-NoclipLabel.Position = UDim2.new(0, 16, 0, 0)
+NoclipLabel.Position = UDim2.new(0, 48, 0, 0)
 NoclipLabel.Parent = NoclipFrame
 
 local NoclipCheckbox = Instance.new("TextButton")
@@ -1314,12 +1881,6 @@ NoclipCheckbox.Text = ""
 NoclipCheckbox.Parent = NoclipFrame
 
 addCorner(NoclipCheckbox, UDim.new(0, 8))
-
--- Speed Checkbox (LEFT PANEL)
-local speedEnabled = false
-local currentSpeedValue = 50
-local speedBodyVelocity = nil
-local speedConnection = nil
 
 local SpeedFrame = Instance.new("Frame")
 SpeedFrame.Size = UDim2.new(1, -24, 0, 55)
@@ -1332,13 +1893,13 @@ addCorner(SpeedFrame, UDim.new(0, 8))
 
 local SpeedLabel = Instance.new("TextLabel")
 SpeedLabel.Text = "Speed"
-SpeedLabel.Size = UDim2.new(0.7, 0, 1, 0)
+SpeedLabel.Size = UDim2.new(0.6, 0, 1, 0)
 SpeedLabel.BackgroundTransparency = 1
 SpeedLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
 SpeedLabel.TextSize = 19
 SpeedLabel.Font = Enum.Font.GothamSemibold
 SpeedLabel.TextXAlignment = Enum.TextXAlignment.Left
-SpeedLabel.Position = UDim2.new(0, 16, 0, 0)
+SpeedLabel.Position = UDim2.new(0, 48, 0, 0)
 SpeedLabel.Parent = SpeedFrame
 
 local SpeedCheckbox = Instance.new("TextButton")
@@ -1350,100 +1911,11 @@ SpeedCheckbox.Parent = SpeedFrame
 
 addCorner(SpeedCheckbox, UDim.new(0, 8))
 
-local function applySmoothSpeed()
-    local character = player.Character
-    if not character then return end
-    local hrp = character:FindFirstChild("HumanoidRootPart")
-    local hum = character:FindFirstChild("Humanoid")
-    if not hrp or not hum then return end
-    
-    if speedEnabled then
-        hum.WalkSpeed = 0
-        hum.JumpPower = 50
-        hum.AutoRotate = true
-        
-        if speedBodyVelocity then speedBodyVelocity:Destroy() end
-        speedBodyVelocity = Instance.new("BodyVelocity")
-        speedBodyVelocity.MaxForce = Vector3.new(1e6, 0, 1e6)
-        speedBodyVelocity.Velocity = Vector3.zero
-        speedBodyVelocity.Parent = hrp
-        
-        if speedConnection then speedConnection:Disconnect() end
-        speedConnection = RunService.RenderStepped:Connect(function()
-            if not speedEnabled or not player.Character then return end
-            local currentChar = player.Character
-            local currentHrp = currentChar:FindFirstChild("HumanoidRootPart")
-            local currentHum = currentChar:FindFirstChild("Humanoid")
-            if not currentHrp or not currentHum then return end
-            
-            local moveDir = Vector3.zero
-            local cf = Camera.CFrame
-            
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cf.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cf.LookVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cf.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cf.RightVector end
-            
-            if moveDir.Magnitude > 0.1 then
-                moveDir = moveDir.Unit
-                speedBodyVelocity.Velocity = Vector3.new(moveDir.X * currentSpeedValue, 0, moveDir.Z * currentSpeedValue)
-            else
-                speedBodyVelocity.Velocity = Vector3.zero
-            end
-            
-            local currentVel = currentHrp.AssemblyLinearVelocity
-            if currentVel.Y < -30 then
-                currentHrp.AssemblyLinearVelocity = Vector3.new(currentVel.X, 0, currentVel.Z)
-            end
-            
-            currentHum.PlatformStand = false
-        end)
-    else
-        if speedBodyVelocity then 
-            speedBodyVelocity:Destroy()
-            speedBodyVelocity = nil
-        end
-        if speedConnection then 
-            speedConnection:Disconnect()
-            speedConnection = nil
-        end
-        
-        local character = player.Character
-        if character then
-            local hum = character:FindFirstChild("Humanoid")
-            if hum then
-                hum.WalkSpeed = 16
-                hum.JumpPower = 50
-                hum.AutoRotate = true
-            end
-        end
-    end
-end
-
-local function toggleSpeed()
-    speedEnabled = not speedEnabled
-    SpeedCheckbox.BackgroundColor3 = speedEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
-    applySmoothSpeed()
-end
-
-SpeedCheckbox.MouseButton1Click:Connect(function()
-    toggleSpeed()
-end)
-
-player.CharacterAdded:Connect(function()
-    if speedEnabled then
-        task.wait(0.3)
-        applySmoothSpeed()
-    end
-end)
-
--- Hover Mode (LEFT PANEL)
 local hoverEnabled = false
 local isHovering = false
 local hoverTarget = nil
 local hoverConnection = nil
 local hoverRange = 10
-local hoverType = "Up" -- "Up" or "Back"
 
 local HoverFrame = Instance.new("Frame")
 HoverFrame.Size = UDim2.new(1, -24, 0, 55)
@@ -1474,7 +1946,6 @@ HoverCheckbox.Parent = HoverFrame
 
 addCorner(HoverCheckbox, UDim.new(0, 8))
 
--- Attach Mode (LEFT PANEL)
 local attachModeEnabled = false
 local isAttached = false
 local attachedTarget = nil
@@ -1515,7 +1986,16 @@ AttachCheckbox.Parent = AttachFrame
 
 addCorner(AttachCheckbox, UDim.new(0, 8))
 
--- RIGHT PANEL
+local flyKeyBox = makeKeybindBox(FlyFrame, 12, 14,
+    function() return flyKeybind ~= "" and flyKeybind or "-" end,
+    function(ch) flyKeybind = ch end)
+local speedKeyBox = makeKeybindBox(SpeedFrame, 12, 14,
+    function() return speedKeybind ~= "" and speedKeybind or "-" end,
+    function(ch) speedKeybind = ch end)
+local noclipKeyBox = makeKeybindBox(NoclipFrame, 12, 14,
+    function() return noclipKeybind ~= "" and noclipKeybind or "-" end,
+    function(ch) noclipKeybind = ch end)
+
 local CharRightPanel = Instance.new("Frame")
 CharRightPanel.Size = UDim2.new(0.48, -5, 1, 0)
 CharRightPanel.Position = UDim2.new(0.52, 0, 0, 0)
@@ -1525,14 +2005,111 @@ CharRightPanel.Parent = characterContent
 
 addCorner(CharRightPanel, UDim.new(0, 10))
 
--- Speed Slider (RIGHT PANEL)
+local flySpeedValue = 50
+local flySpeedSliderDragging = false
+local minFlySpeed = 30
+local maxFlySpeed = 300
+
+local FlySpeedSliderFrame = Instance.new("Frame")
+FlySpeedSliderFrame.Size = UDim2.new(1, -24, 0, 70)
+FlySpeedSliderFrame.Position = UDim2.new(0, 12, 0, 20)
+FlySpeedSliderFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+FlySpeedSliderFrame.BorderSizePixel = 0
+FlySpeedSliderFrame.Parent = CharRightPanel
+
+addCorner(FlySpeedSliderFrame, UDim.new(0, 8))
+
+local FlySpeedSliderLabel = Instance.new("TextLabel")
+FlySpeedSliderLabel.Text = "Fly speed"
+FlySpeedSliderLabel.Size = UDim2.new(0.65, 0, 0, 28)
+FlySpeedSliderLabel.Position = UDim2.new(0, 16, 0, 8)
+FlySpeedSliderLabel.BackgroundTransparency = 1
+FlySpeedSliderLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+FlySpeedSliderLabel.TextSize = 19
+FlySpeedSliderLabel.Font = Enum.Font.GothamSemibold
+FlySpeedSliderLabel.TextXAlignment = Enum.TextXAlignment.Left
+FlySpeedSliderLabel.Parent = FlySpeedSliderFrame
+
+local FlySpeedSliderValue = Instance.new("TextLabel")
+FlySpeedSliderValue.Text = tostring(flySpeedValue)
+FlySpeedSliderValue.Size = UDim2.new(0.3, 0, 0, 28)
+FlySpeedSliderValue.Position = UDim2.new(0.68, 0, 0, 8)
+FlySpeedSliderValue.BackgroundTransparency = 1
+FlySpeedSliderValue.TextColor3 = Color3.fromRGB(255, 100, 255)
+FlySpeedSliderValue.TextSize = 17
+FlySpeedSliderValue.Font = Enum.Font.GothamBold
+FlySpeedSliderValue.TextXAlignment = Enum.TextXAlignment.Right
+FlySpeedSliderValue.Parent = FlySpeedSliderFrame
+
+local FlySpeedSliderTrack = Instance.new("Frame")
+FlySpeedSliderTrack.Size = UDim2.new(1, -32, 0, 6)
+FlySpeedSliderTrack.Position = UDim2.new(0, 16, 0, 46)
+FlySpeedSliderTrack.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
+FlySpeedSliderTrack.BorderSizePixel = 0
+FlySpeedSliderTrack.Parent = FlySpeedSliderFrame
+
+addCorner(FlySpeedSliderTrack, UDim.new(0, 3))
+
+local FlySpeedSliderFill = Instance.new("Frame")
+FlySpeedSliderFill.Size = UDim2.new((flySpeedValue - minFlySpeed) / (maxFlySpeed - minFlySpeed), 0, 1, 0)
+FlySpeedSliderFill.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
+FlySpeedSliderFill.BorderSizePixel = 0
+FlySpeedSliderFill.Parent = FlySpeedSliderTrack
+
+addCorner(FlySpeedSliderFill, UDim.new(0, 3))
+
+local FlySpeedSliderKnob = Instance.new("Frame")
+FlySpeedSliderKnob.Size = UDim2.new(0, 14, 0, 14)
+FlySpeedSliderKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+FlySpeedSliderKnob.Position = UDim2.new((flySpeedValue - minFlySpeed) / (maxFlySpeed - minFlySpeed), 0, 0.5, 0)
+FlySpeedSliderKnob.BackgroundColor3 = Color3.fromRGB(255, 100, 255)
+FlySpeedSliderKnob.BorderSizePixel = 0
+FlySpeedSliderKnob.Parent = FlySpeedSliderTrack
+
+addCorner(FlySpeedSliderKnob, UDim.new(1, 0))
+
+local function updateFlySpeedSlider(inputX)
+    local trackPos = FlySpeedSliderTrack.AbsolutePosition.X
+    local trackSize = FlySpeedSliderTrack.AbsoluteSize.X
+    local relative = math.clamp((inputX - trackPos) / trackSize, 0, 1)
+    flySpeedValue = math.floor(minFlySpeed + relative * (maxFlySpeed - minFlySpeed))
+    FlySpeedSliderFill.Size = UDim2.new(relative, 0, 1, 0)
+    FlySpeedSliderKnob.Position = UDim2.new(relative, 0, 0.5, 0)
+    FlySpeedSliderValue.Text = tostring(flySpeedValue)
+end
+
+FlySpeedSliderTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        flySpeedSliderDragging = true
+        updateFlySpeedSlider(input.Position.X)
+    end
+end)
+
+FlySpeedSliderKnob.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        flySpeedSliderDragging = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        flySpeedSliderDragging = false
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if flySpeedSliderDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        updateFlySpeedSlider(input.Position.X)
+    end
+end)
+
 local speedSliderDragging = false
 local minSpeed = 16
 local maxSpeed = 250
 
 local SpeedSliderFrame = Instance.new("Frame")
 SpeedSliderFrame.Size = UDim2.new(1, -24, 0, 70)
-SpeedSliderFrame.Position = UDim2.new(0, 12, 0, 20)
+SpeedSliderFrame.Position = UDim2.new(0, 12, 0, 100)
 SpeedSliderFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 SpeedSliderFrame.BorderSizePixel = 0
 SpeedSliderFrame.Parent = CharRightPanel
@@ -1623,14 +2200,13 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
--- Hover Range Slider (RIGHT PANEL)
 local hoverSliderDragging = false
 local minHoverRange = 1
 local maxHoverRange = 50
 
 local HoverSliderFrame = Instance.new("Frame")
 HoverSliderFrame.Size = UDim2.new(1, -24, 0, 70)
-HoverSliderFrame.Position = UDim2.new(0, 12, 0, 100)
+HoverSliderFrame.Position = UDim2.new(0, 12, 0, 180)
 HoverSliderFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 HoverSliderFrame.BorderSizePixel = 0
 HoverSliderFrame.Parent = CharRightPanel
@@ -1721,76 +2297,92 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
--- ==================== HOVER TYPE SELECTOR (RIGHT PANEL) ====================
-local HoverTypeFrame = Instance.new("Frame")
-HoverTypeFrame.Size = UDim2.new(1, -24, 0, 55)
-HoverTypeFrame.Position = UDim2.new(0, 12, 0, 180)
-HoverTypeFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
-HoverTypeFrame.BorderSizePixel = 0
-HoverTypeFrame.Parent = CharRightPanel
-
-addCorner(HoverTypeFrame, UDim.new(0, 8))
-
-local HoverTypeLabel = Instance.new("TextLabel")
-HoverTypeLabel.Text = "Hover Type"
-HoverTypeLabel.Size = UDim2.new(0.4, 0, 1, 0)
-HoverTypeLabel.Position = UDim2.new(0, 16, 0, 0)
-HoverTypeLabel.BackgroundTransparency = 1
-HoverTypeLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
-HoverTypeLabel.TextSize = 18
-HoverTypeLabel.Font = Enum.Font.GothamSemibold
-HoverTypeLabel.TextXAlignment = Enum.TextXAlignment.Left
-HoverTypeLabel.Parent = HoverTypeFrame
-
--- Up Button
-local UpButton = Instance.new("TextButton")
-UpButton.Size = UDim2.new(0, 70, 0, 34)
-UpButton.Position = UDim2.new(0.5, -75, 0.5, -17)
-UpButton.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
-UpButton.Text = "Up"
-UpButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-UpButton.TextSize = 16
-UpButton.Font = Enum.Font.GothamSemibold
-UpButton.Parent = HoverTypeFrame
-
-addCorner(UpButton, UDim.new(0, 6))
-
--- Back Button
-local BackButton = Instance.new("TextButton")
-BackButton.Size = UDim2.new(0, 70, 0, 34)
-BackButton.Position = UDim2.new(0.5, 5, 0.5, -17)
-BackButton.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
-BackButton.Text = "Back"
-BackButton.TextColor3 = Color3.fromRGB(190, 190, 190)
-BackButton.TextSize = 16
-BackButton.Font = Enum.Font.GothamSemibold
-BackButton.Parent = HoverTypeFrame
-
-addCorner(BackButton, UDim.new(0, 6))
-
--- Button logic
-local function updateHoverTypeButtons()
-    if hoverType == "Up" then
-        UpButton.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
-        UpButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-        BackButton.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
-        BackButton.TextColor3 = Color3.fromRGB(190, 190, 190)
+-- ==================== SPEED TOGGLE LOGIC ====================
+local function applySmoothSpeed()
+    local character = player.Character
+    if not character then return end
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    local hum = character:FindFirstChild("Humanoid")
+    if not hrp or not hum then return end
+    
+    if speedEnabled then
+        hum.WalkSpeed = 0
+        hum.JumpPower = 50
+        hum.AutoRotate = true
+        
+        if speedBodyVelocity then speedBodyVelocity:Destroy() end
+        speedBodyVelocity = Instance.new("BodyVelocity")
+        speedBodyVelocity.MaxForce = Vector3.new(1e6, 0, 1e6)
+        speedBodyVelocity.Velocity = Vector3.zero
+        speedBodyVelocity.Parent = hrp
+        
+        if speedConnection then speedConnection:Disconnect() end
+        speedConnection = RunService.RenderStepped:Connect(function()
+            if not speedEnabled or not player.Character then return end
+            local currentChar = player.Character
+            local currentHrp = currentChar:FindFirstChild("HumanoidRootPart")
+            local currentHum = currentChar:FindFirstChild("Humanoid")
+            if not currentHrp or not currentHum then return end
+            
+            local moveDir = Vector3.zero
+            local cf = Camera.CFrame
+            
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cf.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cf.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cf.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cf.RightVector end
+            
+            if moveDir.Magnitude > 0.1 then
+                moveDir = moveDir.Unit
+                speedBodyVelocity.Velocity = Vector3.new(moveDir.X * currentSpeedValue, 0, moveDir.Z * currentSpeedValue)
+            else
+                speedBodyVelocity.Velocity = Vector3.zero
+            end
+            
+            local currentVel = currentHrp.AssemblyLinearVelocity
+            if currentVel.Y < -30 then
+                currentHrp.AssemblyLinearVelocity = Vector3.new(currentVel.X, 0, currentVel.Z)
+            end
+            
+            currentHum.PlatformStand = false
+        end)
     else
-        BackButton.BackgroundColor3 = Color3.fromRGB(140, 60, 200)
-        BackButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-        UpButton.BackgroundColor3 = Color3.fromRGB(50, 50, 58)
-        UpButton.TextColor3 = Color3.fromRGB(190, 190, 190)
+        if speedBodyVelocity then 
+            speedBodyVelocity:Destroy()
+            speedBodyVelocity = nil
+        end
+        if speedConnection then 
+            speedConnection:Disconnect()
+            speedConnection = nil
+        end
+        
+        local character = player.Character
+        if character then
+            local hum = character:FindFirstChild("Humanoid")
+            if hum then
+                hum.WalkSpeed = 16
+                hum.JumpPower = 50
+                hum.AutoRotate = true
+            end
+        end
     end
 end
 
-UpButton.MouseButton1Click:Connect(function()
-    hoverType = "Up"
-    updateHoverTypeButtons()
+local function toggleSpeed()
+    speedEnabled = not speedEnabled
+    SpeedCheckbox.BackgroundColor3 = speedEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
+    applySmoothSpeed()
+end
+
+SpeedCheckbox.MouseButton1Click:Connect(function()
+    toggleSpeed()
 end)
 
-BackButton.MouseButton1Click:Connect(function()
-    hoverType = "Back"
-    updateHoverTypeButtons()
+player.CharacterAdded:Connect(function()
+    if speedEnabled then
+        task.wait(0.3)
+        applySmoothSpeed()
+    end
 end)
 
 -- ==================== ATTACH FUNCTIONS ====================
@@ -1918,7 +2510,7 @@ local function attachToTarget(targetPlayer)
     hum.AutoRotate = false
     hum.PlatformStand = true
     
-    attachConnection = RunService.Heartbeat:Connect(function()
+    attachConnection = RunService.Heartbeat:Connect(function(dt)
         if not isAttached or not attachedTarget or not attachedTarget.Character then
             detach()
             return
@@ -1952,8 +2544,8 @@ local function attachToTarget(targetPlayer)
         
         local currentPos = currentTargetTorso.Position
         if targetLastPos then
-            local dt = RunService.Heartbeat:Wait()
-            local rawVel = (currentPos - targetLastPos) / (dt + 0.016)
+            local frameDt = math.max(dt, 0.001)
+            local rawVel = (currentPos - targetLastPos) / frameDt
             targetVelocity = targetVelocity:Lerp(rawVel, 0.3)
         end
         targetLastPos = currentPos
@@ -2000,7 +2592,7 @@ end
 
 local function onHPressed()
     if not attachModeEnabled then return end
-    if hoverEnabled then return end -- Hover Mode takes priority on H
+    if hoverEnabled then return end
     
     if isAttached then
         detach()
@@ -2014,6 +2606,14 @@ end
 
 AttachCheckbox.MouseButton1Click:Connect(function()
     toggleAttachMode()
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if guiVisible then return end
+    if input.KeyCode == Enum.KeyCode.H then
+        onHPressed()
+    end
 end)
 
 player.CharacterAdded:Connect(function()
@@ -2071,8 +2671,12 @@ local function startHover(targetPlayer)
         end
 
         local targetChar = hoverTarget.Character
-        local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
-        if not targetRoot then
+        local targetHead = targetChar:FindFirstChild("Head")
+            or targetChar:FindFirstChild("UpperTorso")
+            or targetChar:FindFirstChild("Torso")
+            or targetChar:FindFirstChild("HumanoidRootPart")
+
+        if not targetHead then
             stopHover()
             return
         end
@@ -2090,31 +2694,8 @@ local function startHover(targetPlayer)
             return
         end
 
-        local hoverPos
-        local lookAt
-
-        if hoverType == "Up" then
-            -- Original behavior: above the head
-            local targetHead = targetChar:FindFirstChild("Head")
-                or targetChar:FindFirstChild("UpperTorso")
-                or targetChar:FindFirstChild("Torso")
-                or targetRoot
-            if not targetHead then
-                stopHover()
-                return
-            end
-            hoverPos = targetHead.Position + Vector3.new(2, hoverRange, 0)
-            lookAt = Vector3.new(targetHead.Position.X, hoverPos.Y, targetHead.Position.Z)
-        else -- "Back" mode
-            -- Behind the target at hoverRange distance
-            local targetLook = targetChar:FindFirstChild("Head") 
-                and targetChar.Head.CFrame.LookVector 
-                or targetRoot.CFrame.LookVector
-            hoverPos = targetRoot.Position - (targetLook * hoverRange)
-            hoverPos = Vector3.new(hoverPos.X, targetRoot.Position.Y + 1, hoverPos.Z)
-            lookAt = targetRoot.Position
-        end
-
+        local hoverPos = targetHead.Position + Vector3.new(2, hoverRange, 0)
+        local lookAt = Vector3.new(targetHead.Position.X, hoverPos.Y, targetHead.Position.Z)
         currentHrp.CFrame = CFrame.new(hoverPos, lookAt)
         currentHrp.AssemblyLinearVelocity = Vector3.zero
         currentHrp.AssemblyAngularVelocity = Vector3.zero
@@ -2147,6 +2728,14 @@ HoverCheckbox.MouseButton1Click:Connect(function()
     end
 end)
 
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if guiVisible then return end
+    if input.KeyCode == Enum.KeyCode.H then
+        onHoverHPressed()
+    end
+end)
+
 player.CharacterAdded:Connect(function()
     if isHovering then
         task.wait(0.3)
@@ -2156,21 +2745,7 @@ player.CharacterAdded:Connect(function()
     end
 end)
 
--- ==================== CONSOLIDATED H KEY HANDLER ====================
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
-    if input.KeyCode == Enum.KeyCode.H then
-        if hoverEnabled then
-            onHoverHPressed()
-        elseif attachModeEnabled then
-            onHPressed()
-        end
-    end
-end)
-
 -- ==================== FLY LOGIC ====================
-local flyEnabled = false
-local flySpeed = 150
 local flyBodyVelocity = nil
 local flyBodyGyro = nil
 
@@ -2213,7 +2788,7 @@ local function disableFly()
     flyBodyGyro = nil
 end
 
-FlyCheckbox.MouseButton1Click:Connect(function()
+local function toggleFly()
     flyEnabled = not flyEnabled
     FlyCheckbox.BackgroundColor3 = flyEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
     if flyEnabled then
@@ -2231,6 +2806,10 @@ FlyCheckbox.MouseButton1Click:Connect(function()
     else
         disableFly()
     end
+end
+
+FlyCheckbox.MouseButton1Click:Connect(function()
+    toggleFly()
 end)
 
 RunService.RenderStepped:Connect(function()
@@ -2251,7 +2830,7 @@ RunService.RenderStepped:Connect(function()
     if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir = moveDir - Vector3.new(0, 1, 0) end
 
     if moveDir.Magnitude > 0 then
-        flyBodyVelocity.Velocity = moveDir.Unit * flySpeed
+        flyBodyVelocity.Velocity = moveDir.Unit * flySpeedValue
     else
         flyBodyVelocity.Velocity = Vector3.zero
     end
@@ -2267,10 +2846,8 @@ player.CharacterAdded:Connect(function()
 end)
 
 -- ==================== NOCLIP LOGIC ====================
-local noclipEnabled = false
-local noclipConnection = nil
-
 local function enableNoclip()
+    if noclipConnection then noclipConnection:Disconnect() end
     noclipConnection = RunService.Stepped:Connect(function()
         local char = player.Character
         if not char then return end
@@ -2297,7 +2874,7 @@ local function disableNoclip()
     end
 end
 
-NoclipCheckbox.MouseButton1Click:Connect(function()
+local function toggleNoclip()
     noclipEnabled = not noclipEnabled
     NoclipCheckbox.BackgroundColor3 = noclipEnabled and Color3.fromRGB(140, 60, 200) or Color3.fromRGB(40, 40, 45)
     if noclipEnabled then
@@ -2305,12 +2882,32 @@ NoclipCheckbox.MouseButton1Click:Connect(function()
     else
         disableNoclip()
     end
+end
+
+NoclipCheckbox.MouseButton1Click:Connect(function()
+    toggleNoclip()
 end)
 
 player.CharacterAdded:Connect(function()
     if noclipEnabled then
         task.wait(0.5)
         enableNoclip()
+    end
+end)
+
+-- ==================== KEYBIND LISTENER ====================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if guiVisible then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local keyName = input.KeyCode.Name
+
+    if flyKeybind ~= "" and keyName == flyKeybind then
+        toggleFly()
+    elseif speedKeybind ~= "" and keyName == speedKeybind then
+        toggleSpeed()
+    elseif noclipKeybind ~= "" and keyName == noclipKeybind then
+        toggleNoclip()
     end
 end)
 
@@ -2326,7 +2923,6 @@ OptLeftPanel.Parent = optionsContent
 
 addCorner(OptLeftPanel, UDim.new(0, 10))
 
--- Anti Fling Row
 local AntiFlingFrame = Instance.new("Frame")
 AntiFlingFrame.Size = UDim2.new(1, -24, 0, 55)
 AntiFlingFrame.Position = UDim2.new(0, 12, 0, 20)
@@ -2386,7 +2982,8 @@ local function enableAntiFling()
             end
         end
 
-        if root then
+        local movementModeActive = flyEnabled or attachModeEnabled or speedEnabled or isAttached or isHovering or noclipEnabled
+        if root and not movementModeActive then
             local vel = root.AssemblyLinearVelocity
             if vel.Magnitude > 80 then
                 root.AssemblyLinearVelocity = Vector3.zero
@@ -2428,7 +3025,15 @@ print("Options tab loaded - Anti Fling only")
 local playersContent = contents[5]
 local selectedPlayer = nil
 local isSpectating = false
+local spectateConnection = nil
+local spectateTargetCharacter = nil
 local originalCameraSubject = nil
+local originalCameraType = Enum.CameraType.Custom
+local spectateMinDistance = 4
+local spectateMaxDistance = 14
+local spectateCurrentDistance = 12
+local spectateCurrentYaw = 0
+local spectateCurrentPitch = 0.4
 
 local PlayersBox = Instance.new("Frame")
 PlayersBox.Size = UDim2.new(1, 0, 1, 0)
@@ -2584,21 +3189,123 @@ teleportBtn.MouseButton1Click:Connect(function()
     end
 end)
 
+-- ==================== SPECTATE ====================
 local function stopSpectating()
-    if originalCameraSubject then Camera.CameraSubject = originalCameraSubject end
+    if spectateConnection then
+        spectateConnection:Disconnect()
+        spectateConnection = nil
+    end
+    if originalCameraSubject and originalCameraSubject.Parent then
+        Camera.CameraSubject = originalCameraSubject
+    elseif player.Character then
+        local hum = player.Character:FindFirstChild("Humanoid")
+        if hum then Camera.CameraSubject = hum end
+    end
+    if originalCameraType then
+        Camera.CameraType = originalCameraType
+    end
     isSpectating = false
+    spectateTargetCharacter = nil
+    originalCameraSubject = nil
+    originalCameraType = Enum.CameraType.Custom
     spectateBtn.Text = "Spectate Player"
+end
+
+local function startSpectating(targetPlayer)
+    if not targetPlayer then return false end
+    local char = targetPlayer.Character
+    if not char then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+
+    if spectateConnection then spectateConnection:Disconnect() end
+
+    originalCameraSubject = Camera.CameraSubject
+    originalCameraType = Camera.CameraType
+    spectateTargetCharacter = char
+
+    local targetPivot = char:GetPivot()
+    local offset = Camera.CFrame.Position - targetPivot.Position
+    if offset.Magnitude > 0.5 then
+        spectateCurrentYaw = math.atan2(-offset.X, -offset.Z)
+        spectateCurrentPitch = math.clamp(math.asin(math.clamp(offset.Unit.Y, -1, 1)), 0.1, 1.4)
+        spectateCurrentDistance = math.clamp(offset.Magnitude, spectateMinDistance, spectateMaxDistance)
+    else
+        spectateCurrentYaw = 0
+        spectateCurrentPitch = 0.4
+        spectateCurrentDistance = spectateMaxDistance
+    end
+
+    isSpectating = true
+    spectateBtn.Text = "Stop Spectating"
+
+    Camera.CameraType = Enum.CameraType.Scriptable
+
+    spectateConnection = RunService.RenderStepped:Connect(function(dt)
+        if not isSpectating or not selectedPlayer then
+            stopSpectating()
+            return
+        end
+
+        local targetChar = selectedPlayer.Character
+        if not targetChar or not targetChar.Parent then
+            stopSpectating()
+            return
+        end
+
+        local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
+        if not targetHum or targetHum.Health <= 0 then
+            return
+        end
+
+        spectateTargetCharacter = targetChar
+
+        if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+            local delta = UserInputService:GetMouseDelta()
+            spectateCurrentYaw = spectateCurrentYaw - delta.X * 0.005
+            spectateCurrentPitch = math.clamp(spectateCurrentPitch + delta.Y * 0.005, 0.05, 1.45)
+        end
+
+        local scroll = UserInputService:GetMouseWheelDelta()
+        if scroll ~= 0 then
+            spectateCurrentDistance = math.clamp(spectateCurrentDistance - scroll * 0.5, spectateMinDistance, spectateMaxDistance)
+        end
+
+        local pivotPos
+        local upper = targetChar:FindFirstChild("UpperTorso") or targetChar:FindFirstChild("Torso")
+        if upper then
+            pivotPos = upper.Position
+        elseif targetChar:FindFirstChild("HumanoidRootPart") then
+            pivotPos = targetChar.HumanoidRootPart.Position
+        else
+            pivotPos = targetChar:GetPivot().Position
+        end
+
+        local cosPitch = math.cos(spectateCurrentPitch)
+        local sinPitch = math.sin(spectateCurrentPitch)
+        local offsetDir = Vector3.new(
+            -math.sin(spectateCurrentYaw) * cosPitch,
+            sinPitch,
+            -math.cos(spectateCurrentYaw) * cosPitch
+        )
+        local desiredPos = pivotPos + offsetDir * spectateCurrentDistance
+
+        if (desiredPos - pivotPos).Magnitude < spectateMinDistance then
+            desiredPos = pivotPos + offsetDir * spectateMinDistance
+        end
+
+        Camera.CFrame = CFrame.lookAt(desiredPos, pivotPos + Vector3.new(0, 1.5, 0))
+    end)
+
+    return true
 end
 
 spectateBtn.MouseButton1Click:Connect(function()
     if isSpectating then
         stopSpectating()
     else
-        if selectedPlayer and selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("Humanoid") then
-            originalCameraSubject = Camera.CameraSubject
-            Camera.CameraSubject = selectedPlayer.Character.Humanoid
-            isSpectating = true
-            spectateBtn.Text = "Stop Spectating"
+        if selectedPlayer then
+            startSpectating(selectedPlayer)
         end
     end
 end)
@@ -2618,7 +3325,10 @@ for i, tab in ipairs(tabs) do
     end)
 end
 
--- Draggable
+tabs[1].TextColor3 = Color3.fromRGB(255, 100, 255)
+tabs[1].BackgroundTransparency = 0.75
+tabs[1].BackgroundColor3 = Color3.fromRGB(75, 20, 90)
+
 local dragging, dragStart, startPos
 
 TopBar.InputBegan:Connect(function(input)
@@ -2641,3 +3351,14 @@ UserInputService.InputChanged:Connect(function(input)
         MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
     end
 end)
+
+-- ==================== GUI TOGGLE (F1) ====================
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.F1 then
+        ScreenGui.Enabled = not ScreenGui.Enabled
+        guiVisible = ScreenGui.Enabled
+    end
+end)
+
+print("Universal GUI loaded")
